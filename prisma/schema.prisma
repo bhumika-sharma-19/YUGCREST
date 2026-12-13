@@ -1,0 +1,1297 @@
+// YUGCREST Prisma Schema
+// Stage 0, Task 0.6–0.8: Auth, Team, RBAC, CRM, Commercial, Delivery, Finance & Marketing
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum EmploymentStatus {
+  ACTIVE
+  ON_LEAVE
+  INACTIVE
+  TERMINATED
+}
+
+enum NotificationType {
+  INFO
+  REMINDER
+  WARNING
+  ACTION_REQUIRED
+}
+
+enum LeadStatus {
+  NEW_ENQUIRY
+  CONTACTED
+  QUALIFIED
+  MEETING_SCHEDULED
+  PROPOSAL_SENT
+  NEGOTIATION
+  WON
+  LOST
+}
+
+enum LeadActivityType {
+  NOTE
+  CALL
+  EMAIL
+  MEETING
+  STATUS_CHANGE
+  SYSTEM
+}
+
+enum PreferredContactMethod {
+  EMAIL
+  PHONE
+  WHATSAPP
+}
+
+enum ClientStatus {
+  ACTIVE
+  PAUSED
+  CHURNED
+  ARCHIVED
+}
+
+enum ServiceCategory {
+  DIGITAL_MARKETING
+  BUSINESS_MANAGEMENT
+  TECHNOLOGY_DEVELOPMENT
+}
+
+enum BillingType {
+  RETAINER
+  ONE_TIME
+  CUSTOM
+}
+
+enum BillingFrequency {
+  MONTHLY
+  QUARTERLY
+  YEARLY
+  ONE_TIME
+  CUSTOM
+}
+
+enum CatalogStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum ClientServiceStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+enum ProposalStatus {
+  DRAFT
+  SENT
+  VIEWED
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  REVISED
+}
+
+enum ContractStatus {
+  DRAFT
+  ACTIVE
+  EXPIRING_SOON
+  COMPLETED
+  TERMINATED
+  EXPIRED
+}
+
+enum ProjectStatus {
+  NOT_STARTED
+  PLANNING
+  IN_PROGRESS
+  ON_HOLD
+  UNDER_REVIEW
+  COMPLETED
+  CANCELLED
+}
+
+enum PriorityLevel {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum MilestoneStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  REVIEW
+  CHANGES_REQUESTED
+  COMPLETED
+  BLOCKED
+}
+
+enum IncomeType {
+  RETAINER
+  ONE_TIME_PROJECT
+  SETUP_FEE
+  CONSULTING
+  AGENCY_FEE
+  OTHER
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum PaymentMethod {
+  BANK_TRANSFER
+  UPI
+  CARD
+  CASH
+  CHEQUE
+  RAZORPAY
+  OTHER
+}
+
+enum SalaryPaymentStatus {
+  PENDING
+  PAID
+}
+
+enum CampaignPlatform {
+  META
+  GOOGLE
+  LINKEDIN
+  SEO
+  CONTENT
+  LANDING_PAGE
+  OTHER
+}
+
+enum CampaignStatus {
+  PLANNED
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+enum CreativeType {
+  IMAGE
+  VIDEO
+  CAROUSEL
+  COPY
+  REEL
+  BLOG
+  SEO_TASK
+  LANDING_PAGE
+}
+
+enum CreativeStatus {
+  IDEA
+  IN_DESIGN
+  REVIEW
+  APPROVED
+  SCHEDULED
+  PUBLISHED
+}
+
+enum DocumentCategory {
+  PROPOSAL
+  CONTRACT
+  INVOICE
+  PROJECT
+  TASK
+  CREATIVE
+  REPORT
+  CLIENT
+  INTERNAL
+}
+
+enum MeetingMethod {
+  GOOGLE_MEET
+  ZOOM
+  PHONE
+  IN_PERSON
+  WHATSAPP
+  OTHER
+}
+
+enum MeetingStatus {
+  SCHEDULED
+  COMPLETED
+  CANCELLED
+}
+
+enum OnboardingStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  OVERRIDDEN
+}
+
+enum DataSourceType {
+  MANUAL
+  PLATFORM_INTEGRATION
+}
+
+enum WorkflowEventStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+enum WorkflowExecutionStatus {
+  SUCCEEDED
+  FAILED
+  SKIPPED
+}
+
+enum SeoItemType {
+  KEYWORD
+  SITE_AUDIT
+  CONTENT_OPTIMIZATION
+  REPORT
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  name        String           @unique
+  slug        String           @unique
+  description String?
+  isSystem    Boolean          @default(false)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  users       User[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(cuid())
+  module      String
+  action      String
+  key         String           @unique
+  description String?
+  createdAt   DateTime         @default(now())
+  roles       RolePermission[]
+
+  @@unique([module, action])
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  createdAt    DateTime   @default(now())
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model User {
+  id                      String         @id @default(cuid())
+  authUserId              String?        @unique
+  email                   String         @unique
+  name                    String
+  isActive                Boolean        @default(true)
+  archivedAt              DateTime?
+  roleId                  String
+  notificationPreferences Json?
+  createdAt               DateTime       @default(now())
+  updatedAt               DateTime       @updatedAt
+  role                    Role           @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  employee                Employee?
+  notifications           Notification[]
+  auditLogs               AuditLog[]
+  leadActivities          LeadActivity[]
+  proposalsCreated        Proposal[]
+  tasksCreated            Task[]
+  taskComments            TaskComment[]
+  paymentsRecorded        Payment[]
+  expensesRecorded        Expense[]
+  salariesCreated         SalaryRecord[]
+  documentsUploaded       Document[]
+  meetingsCreated         Meeting[]      @relation("MeetingCreatedBy")
+  workflowEvents          WorkflowEvent[]
+
+  @@index([roleId])
+  @@index([isActive])
+  @@map("users")
+}
+
+model Department {
+  id          String     @id @default(cuid())
+  name        String     @unique
+  slug        String     @unique
+  description String?
+  isActive    Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  employees   Employee[]
+
+  @@map("departments")
+}
+
+model Employee {
+  id                 String           @id @default(cuid())
+  employeeCode       String           @unique
+  userId             String?          @unique
+  departmentId       String
+  managerId          String?
+  fullName           String
+  email              String           @unique
+  phone              String?
+  designation        String
+  joiningDate        DateTime
+  employmentStatus   EmploymentStatus @default(ACTIVE)
+  notes              String?
+  archivedAt         DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  user               User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  department         Department       @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  manager            Employee?        @relation("EmployeeReporting", fields: [managerId], references: [id], onDelete: SetNull)
+  directReports      Employee[]       @relation("EmployeeReporting")
+  assignedLeads      Lead[]
+  managedClients     Client[]
+  managedProjects    Project[]
+  projectMemberships ProjectMember[]
+  assignedTasks      Task[]           @relation("TaskAssignee")
+  reviewingTasks     Task[]           @relation("TaskReviewer")
+  timeEntries        TimeEntry[]
+  salaryRecords      SalaryRecord[]
+  organizedMeetings  Meeting[]        @relation("MeetingOrganizer")
+  assignedCampaigns  Campaign[]       @relation("CampaignAssignee")
+  assignedCreatives  Creative[]       @relation("CreativeAssignee")
+  onboardingItems    OnboardingItem[] @relation("OnboardingItemAssignee")
+
+  @@index([departmentId])
+  @@index([managerId])
+  @@index([employmentStatus])
+  @@map("employees")
+}
+
+model Notification {
+  id              String           @id @default(cuid())
+  recipientUserId String
+  title           String
+  message         String
+  type            NotificationType @default(INFO)
+  priority        PriorityLevel    @default(MEDIUM)
+  actionUrl       String?
+  entityType      String?
+  entityId        String?
+  isRead          Boolean          @default(false)
+  readAt          DateTime?
+  createdAt       DateTime         @default(now())
+  recipient       User             @relation(fields: [recipientUserId], references: [id], onDelete: Cascade)
+
+  @@index([recipientUserId, isRead, createdAt])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  actorUserId String?
+  action      String
+  entityType  String
+  entityId    String
+  summary     String
+  metadata    Json?
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+  actor       User?    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([actorUserId, createdAt])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model Lead {
+  id                     String                  @id @default(cuid())
+  leadCode               String                  @unique
+  fullName               String
+  businessName           String?
+  email                  String
+  phone                  String?
+  interestedServiceText  String?
+  interestedServiceId    String?
+  estimatedBudget        Decimal?                @db.Decimal(12, 2)
+  budgetLabel            String?
+  projectDescription     String?
+  preferredContactMethod PreferredContactMethod?
+  source                 String                  @default("Website")
+  enquiryDate            DateTime                @default(now())
+  assignedToId           String?
+  followUpDate           DateTime?
+  notes                  String?
+  status                 LeadStatus              @default(NEW_ENQUIRY)
+  lostReason             String?
+  convertedAt            DateTime?
+  archivedAt             DateTime?
+  createdAt              DateTime                @default(now())
+  updatedAt              DateTime                @updatedAt
+  interestedService      Service?                @relation(fields: [interestedServiceId], references: [id], onDelete: SetNull)
+  assignedTo             Employee?               @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
+  activities             LeadActivity[]
+  meetings               Meeting[]
+  convertedClient        Client?
+  proposals              Proposal[]
+
+  @@index([status])
+  @@index([assignedToId])
+  @@index([followUpDate])
+  @@index([enquiryDate])
+  @@index([email])
+  @@index([source, enquiryDate])
+  @@map("leads")
+}
+
+model LeadActivity {
+  id              String           @id @default(cuid())
+  leadId          String
+  createdByUserId String?
+  type            LeadActivityType @default(NOTE)
+  subject         String
+  description     String?
+  scheduledAt     DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  lead            Lead             @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  createdByUser   User?            @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([leadId, createdAt])
+  @@map("lead_activities")
+}
+
+model Client {
+  id               String          @id @default(cuid())
+  clientCode       String          @unique
+  leadId           String?         @unique
+  companyName      String
+  contactName      String
+  email            String
+  phone            String?
+  industry         String?
+  address          String?
+  gstNumber        String?
+  startDate        DateTime        @default(now())
+  accountManagerId String?
+  status           ClientStatus    @default(ACTIVE)
+  notes            String?
+  archivedAt       DateTime?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  lead             Lead?              @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  accountManager   Employee?          @relation(fields: [accountManagerId], references: [id], onDelete: SetNull)
+  clientServices   ClientService[]
+  proposals        Proposal[]
+  contracts        Contract[]
+  projects         Project[]
+  invoices         Invoice[]
+  payments         Payment[]
+  expenses         Expense[]
+  campaigns        Campaign[]
+  creatives        Creative[]
+  documents        Document[]
+  meetings         Meeting[]
+  onboardings      ClientOnboarding[]
+  seoItems         SeoAuditItem[]
+
+  @@index([status])
+  @@index([accountManagerId])
+  @@map("clients")
+}
+
+model Service {
+  id             String          @id @default(cuid())
+  name           String          @unique
+  slug           String          @unique
+  description    String?
+  category       ServiceCategory
+  deliverables   Json?
+  workflowConfig Json?
+  billingType    BillingType
+  basePrice      Decimal?        @db.Decimal(12, 2)
+  durationLabel  String?
+  status         CatalogStatus   @default(ACTIVE)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  packages       Package[]
+  leads          Lead[]
+  clientServices ClientService[]
+  proposalItems  ProposalItem[]
+  projects       Project[]
+  invoiceItems   InvoiceItem[]
+
+  @@index([category, status])
+  @@map("services")
+}
+
+model Package {
+  id               String           @id @default(cuid())
+  serviceId        String
+  name             String
+  slug             String           @unique
+  description      String?
+  price            Decimal          @db.Decimal(12, 2)
+  durationMonths   Int?
+  durationLabel    String?
+  deliverables     Json?
+  billingFrequency BillingFrequency
+  status           CatalogStatus    @default(ACTIVE)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  service          Service          @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  clientServices   ClientService[]
+  proposalItems    ProposalItem[]
+
+  @@index([serviceId, status])
+  @@map("packages")
+}
+
+model ClientService {
+  id                   String              @id @default(cuid())
+  clientId             String
+  serviceId            String
+  packageId            String?
+  contractId           String?
+  customName           String?
+  negotiatedPrice      Decimal             @db.Decimal(12, 2)
+  discountAmount       Decimal             @default(0) @db.Decimal(12, 2)
+  additionalCharge     Decimal             @default(0) @db.Decimal(12, 2)
+  billingType          BillingType
+  billingFrequency     BillingFrequency
+  deliverablesSnapshot Json?
+  startDate            DateTime
+  endDate              DateTime?
+  status               ClientServiceStatus @default(ACTIVE)
+  notes                String?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  client               Client              @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  service              Service             @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  package              Package?            @relation(fields: [packageId], references: [id], onDelete: SetNull)
+  contract             Contract?           @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  projects             Project[]
+  invoiceItems         InvoiceItem[]
+  campaigns            Campaign[]
+
+  @@index([clientId, status])
+  @@index([serviceId])
+  @@index([contractId])
+  @@map("client_services")
+}
+
+model Proposal {
+  id                   String         @id @default(cuid())
+  proposalNumber       String         @unique
+  title                String
+  leadId               String?
+  clientId             String?
+  createdByUserId      String?
+  revisionOfId         String?
+  scopeSummary         String?
+  paymentTerms         String?
+  termsAndConditions   String?
+  deliverablesSnapshot Json?
+  subtotal             Decimal        @db.Decimal(12, 2)
+  discountAmount       Decimal        @default(0) @db.Decimal(12, 2)
+  taxAmount            Decimal        @default(0) @db.Decimal(12, 2)
+  totalAmount          Decimal        @db.Decimal(12, 2)
+  validUntil           DateTime
+  status               ProposalStatus @default(DRAFT)
+  sentAt               DateTime?
+  viewedAt             DateTime?
+  acceptedAt           DateTime?
+  rejectedAt           DateTime?
+  notes                String?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+  lead                 Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  client               Client?        @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  createdByUser        User?          @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  revisionOf           Proposal?      @relation("ProposalRevisions", fields: [revisionOfId], references: [id], onDelete: SetNull)
+  revisions            Proposal[]     @relation("ProposalRevisions")
+  items                ProposalItem[]
+  contract             Contract?
+  projects             Project[]
+  onboardings          ClientOnboarding[]
+
+  @@index([leadId])
+  @@index([clientId])
+  @@index([status])
+  @@map("proposals")
+}
+
+model ProposalItem {
+  id                   String           @id @default(cuid())
+  proposalId           String
+  serviceId            String?
+  packageId            String?
+  title                String
+  description          String?
+  deliverablesSnapshot Json?
+  billingType          BillingType
+  billingFrequency     BillingFrequency
+  quantity             Int              @default(1)
+  unitPrice            Decimal          @db.Decimal(12, 2)
+  discount             Decimal          @default(0) @db.Decimal(12, 2)
+  lineTotal            Decimal          @db.Decimal(12, 2)
+  sortOrder            Int              @default(0)
+  createdAt            DateTime         @default(now())
+  proposal             Proposal         @relation(fields: [proposalId], references: [id], onDelete: Cascade)
+  service              Service?         @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  package              Package?         @relation(fields: [packageId], references: [id], onDelete: SetNull)
+
+  @@index([proposalId])
+  @@map("proposal_items")
+}
+
+model Contract {
+  id                String          @id @default(cuid())
+  contractNumber    String          @unique
+  title             String
+  clientId          String
+  proposalId        String?         @unique
+  startDate         DateTime
+  endDate           DateTime?
+  agreedTerms       String?
+  paymentTerms      String?
+  renewalTerms      String?
+  autoRenew         Boolean         @default(false)
+  signedDocumentUrl String?
+  totalValue        Decimal?        @db.Decimal(12, 2)
+  status            ContractStatus  @default(DRAFT)
+  signedAt          DateTime?
+  notes             String?
+  archivedAt        DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  client            Client          @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  proposal          Proposal?       @relation(fields: [proposalId], references: [id], onDelete: SetNull)
+  clientServices    ClientService[]
+  projects          Project[]
+  onboardings       ClientOnboarding[]
+  invoices          Invoice[]
+  documents         Document[]
+
+  @@index([clientId, status])
+  @@index([endDate])
+  @@map("contracts")
+}
+
+model Project {
+  id                 String             @id @default(cuid())
+  projectCode        String             @unique
+  name               String
+  description        String?
+  agreedDeliverables Json?
+  timelineLabel      String?
+  clientId           String
+  serviceId          String?
+  clientServiceId    String?
+  proposalId         String?
+  contractId         String?
+  managerId          String?
+  startDate          DateTime?
+  dueDate            DateTime?
+  completedAt        DateTime?
+  budget             Decimal?           @db.Decimal(12, 2)
+  status             ProjectStatus      @default(NOT_STARTED)
+  priority           PriorityLevel      @default(MEDIUM)
+  progressPercent    Int                @default(0)
+  archivedAt         DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  client             Client             @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  service            Service?           @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  clientService      ClientService?     @relation(fields: [clientServiceId], references: [id], onDelete: SetNull)
+  proposal           Proposal?          @relation(fields: [proposalId], references: [id], onDelete: SetNull)
+  contract           Contract?          @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  manager            Employee?          @relation(fields: [managerId], references: [id], onDelete: SetNull)
+  onboarding         ClientOnboarding?
+  milestones         ProjectMilestone[]
+  members            ProjectMember[]
+  tasks              Task[]
+  timeEntries        TimeEntry[]
+  expenses           Expense[]
+  invoices           Invoice[]
+  documents          Document[]
+
+  @@index([clientId, status])
+  @@index([proposalId])
+  @@index([contractId])
+  @@index([managerId])
+  @@index([dueDate])
+  @@map("projects")
+}
+
+model ProjectMilestone {
+  id            String          @id @default(cuid())
+  projectId     String
+  title         String
+  description   String?
+  dueDate       DateTime?
+  completedAt   DateTime?
+  status        MilestoneStatus @default(PENDING)
+  isBillable    Boolean         @default(false)
+  billingAmount Decimal?        @db.Decimal(12, 2)
+  sortOrder     Int             @default(0)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  project       Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tasks         Task[]
+  invoices      Invoice[]
+
+  @@index([projectId, status])
+  @@map("project_milestones")
+}
+
+model ProjectMember {
+  id            String   @id @default(cuid())
+  projectId     String
+  employeeId    String
+  roleInProject String?
+  assignedAt    DateTime @default(now())
+  project       Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  employee      Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, employeeId])
+  @@index([employeeId])
+  @@map("project_members")
+}
+
+model Task {
+  id                   String            @id @default(cuid())
+  title                String
+  description          String?
+  projectId            String?
+  milestoneId          String?
+  isInternal           Boolean           @default(false)
+  assigneeId           String?
+  reviewerId           String?
+  createdByUserId      String?
+  priority             PriorityLevel     @default(MEDIUM)
+  startDate            DateTime?
+  dueDate              DateTime?
+  completedAt          DateTime?
+  submittedForReviewAt DateTime?
+  reviewedAt           DateTime?
+  reviewFeedback       String?
+  status               TaskStatus        @default(TODO)
+  isRecurring          Boolean           @default(false)
+  recurrenceRule       String?
+  estimatedMinutes     Int?
+  actualMinutes        Int               @default(0)
+  archivedAt           DateTime?
+  createdAt            DateTime          @default(now())
+  updatedAt            DateTime          @updatedAt
+  project              Project?          @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  milestone            ProjectMilestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  assignee             Employee?         @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  reviewer             Employee?         @relation("TaskReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  createdByUser        User?             @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+  comments             TaskComment[]
+  timeEntries          TimeEntry[]
+  documents            Document[]
+
+  @@index([projectId, status])
+  @@index([assigneeId, status])
+  @@index([reviewerId, status])
+  @@index([dueDate])
+  @@map("tasks")
+}
+
+model TaskComment {
+  id           String   @id @default(cuid())
+  taskId       String
+  authorUserId String?
+  body         String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  task         Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorUser   User?    @relation(fields: [authorUserId], references: [id], onDelete: SetNull)
+
+  @@index([taskId, createdAt])
+  @@map("task_comments")
+}
+
+model TimeEntry {
+  id              String   @id @default(cuid())
+  taskId          String?
+  projectId       String?
+  employeeId      String
+  workDate        DateTime
+  durationMinutes Int
+  description     String?
+  isBillable      Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  task            Task?    @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  project         Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  employee        Employee @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+
+  @@index([employeeId, workDate])
+  @@index([projectId])
+  @@index([taskId])
+  @@map("time_entries")
+}
+
+model Invoice {
+  id             String            @id @default(cuid())
+  invoiceNumber  String            @unique
+  clientId       String
+  contractId     String?
+  projectId      String?
+  milestoneId    String?
+  invoiceDate    DateTime
+  dueDate        DateTime
+  issuedAt       DateTime?
+  paymentTerms   String?
+  subtotal       Decimal           @db.Decimal(12, 2)
+  discountAmount Decimal           @default(0) @db.Decimal(12, 2)
+  taxRatePercent Decimal           @default(0) @db.Decimal(5, 2)
+  taxAmount      Decimal           @default(0) @db.Decimal(12, 2)
+  totalAmount    Decimal           @db.Decimal(12, 2)
+  amountPaid     Decimal           @default(0) @db.Decimal(12, 2)
+  balanceDue     Decimal           @db.Decimal(12, 2)
+  status         InvoiceStatus     @default(UNPAID)
+  notes          String?
+  archivedAt     DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  client         Client            @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  contract       Contract?         @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  project        Project?          @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  milestone      ProjectMilestone? @relation(fields: [milestoneId], references: [id], onDelete: SetNull)
+  items          InvoiceItem[]
+  payments       Payment[]
+
+  @@index([clientId, status])
+  @@index([projectId])
+  @@index([dueDate])
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id              String         @id @default(cuid())
+  invoiceId       String
+  clientServiceId String?
+  serviceId       String?
+  incomeType      IncomeType     @default(RETAINER)
+  title           String
+  description     String?
+  quantity        Int            @default(1)
+  unitPrice       Decimal        @db.Decimal(12, 2)
+  discount        Decimal        @default(0) @db.Decimal(12, 2)
+  lineTotal       Decimal        @db.Decimal(12, 2)
+  sortOrder       Int            @default(0)
+  createdAt       DateTime       @default(now())
+  invoice         Invoice        @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  clientService   ClientService? @relation(fields: [clientServiceId], references: [id], onDelete: SetNull)
+  service         Service?       @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+
+  @@index([invoiceId])
+  @@map("invoice_items")
+}
+
+model Payment {
+  id               String        @id @default(cuid())
+  paymentNumber    String        @unique
+  invoiceId        String
+  clientId         String
+  amount           Decimal       @db.Decimal(12, 2)
+  paymentDate      DateTime
+  paymentMethod    PaymentMethod @default(BANK_TRANSFER)
+  referenceNumber  String?
+  notes            String?
+  recordedByUserId String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  invoice          Invoice       @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  client           Client        @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  recordedByUser   User?         @relation(fields: [recordedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([invoiceId])
+  @@index([clientId, paymentDate])
+  @@map("payments")
+}
+
+model ExpenseCategory {
+  id          String    @id @default(cuid())
+  name        String    @unique
+  slug        String    @unique
+  description String?
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  expenses    Expense[]
+
+  @@map("expense_categories")
+}
+
+model Expense {
+  id               String          @id @default(cuid())
+  title            String
+  categoryId       String
+  clientId         String?
+  projectId        String?
+  vendorName       String?
+  amount           Decimal         @db.Decimal(12, 2)
+  expenseDate      DateTime
+  paymentMethod    PaymentMethod?
+  referenceNumber  String?
+  notes            String?
+  recordedByUserId String?
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  category         ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  client           Client?         @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  project          Project?        @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  recordedByUser   User?           @relation(fields: [recordedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([categoryId, expenseDate])
+  @@index([clientId])
+  @@index([projectId])
+  @@map("expenses")
+}
+
+model SalaryRecord {
+  id              String              @id @default(cuid())
+  employeeId      String
+  month           Int
+  year            Int
+  baseSalary      Decimal             @db.Decimal(12, 2)
+  allowances      Decimal             @default(0) @db.Decimal(12, 2)
+  deductions      Decimal             @default(0) @db.Decimal(12, 2)
+  netSalary       Decimal             @db.Decimal(12, 2)
+  paymentStatus   SalaryPaymentStatus @default(PENDING)
+  paidAt          DateTime?
+  notes           String?
+  createdByUserId String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  employee        Employee            @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  createdByUser   User?               @relation(fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([employeeId, month, year])
+  @@index([year, month, paymentStatus])
+  @@map("salary_records")
+}
+
+model Campaign {
+  id              String           @id @default(cuid())
+  campaignCode    String           @unique
+  name            String
+  clientId        String
+  clientServiceId String?
+  assignedToId    String?
+  platform        CampaignPlatform
+  objective       String?
+  // Client media/ad spend budget (kept strictly separate from YUGCREST agency revenue)
+  plannedAdBudget Decimal?         @db.Decimal(12, 2)
+  startDate       DateTime?
+  endDate         DateTime?
+  status          CampaignStatus   @default(PLANNED)
+  landingPageUrl  String?
+  notes           String?
+  archivedAt      DateTime?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  client          Client           @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  clientService   ClientService?   @relation(fields: [clientServiceId], references: [id], onDelete: SetNull)
+  assignedTo      Employee?        @relation("CampaignAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  metrics         CampaignMetric[]
+  creatives       Creative[]
+  seoItems        SeoAuditItem[]
+
+  @@index([clientId, status])
+  @@index([assignedToId])
+  @@index([platform])
+  @@map("campaigns")
+}
+
+model CampaignMetric {
+  id                String           @id @default(cuid())
+  campaignId        String
+  reportingDate     DateTime
+  source            CampaignPlatform
+  dataSource        DataSourceType   @default(MANUAL)
+  // Client advertising spend for the period (never counted as agency service revenue)
+  adSpend           Decimal          @default(0) @db.Decimal(12, 2)
+  impressions       Int              @default(0)
+  reach             Int              @default(0)
+  clicks            Int              @default(0)
+  leadsCount        Int              @default(0)
+  conversions       Int              @default(0)
+  cpc               Decimal?         @db.Decimal(10, 2)
+  ctr               Decimal?         @db.Decimal(6, 2)
+  cpl               Decimal?         @db.Decimal(10, 2)
+  conversionRate    Decimal?         @db.Decimal(6, 2)
+  roas              Decimal?         @db.Decimal(8, 2)
+  revenueAttributed Decimal?         @db.Decimal(12, 2)
+  notes             String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  campaign          Campaign         @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, reportingDate, source])
+  @@index([reportingDate])
+  @@map("campaign_metrics")
+}
+
+model Creative {
+  id            String            @id @default(cuid())
+  clientId      String
+  campaignId    String?
+  assignedToId  String?
+  title         String
+  creativeType  CreativeType
+  platform      CampaignPlatform?
+  scheduledDate DateTime?
+  status        CreativeStatus    @default(IDEA)
+  assetUrl      String?
+  caption       String?
+  notes         String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  client        Client            @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  campaign      Campaign?         @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  assignedTo    Employee?         @relation("CreativeAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  @@index([clientId, status])
+  @@index([campaignId])
+  @@index([assignedToId])
+  @@index([scheduledDate])
+  @@map("creatives")
+}
+
+model Document {
+  id               String           @id @default(cuid())
+  title            String
+  fileName         String
+  fileUrl          String
+  mimeType         String?
+  sizeBytes        Int?
+  category         DocumentCategory
+  clientId         String?
+  projectId        String?
+  taskId           String?
+  contractId       String?
+  uploadedByUserId String?
+  createdAt        DateTime         @default(now())
+  client           Client?          @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  project          Project?         @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  task             Task?            @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  contract         Contract?        @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  uploadedByUser   User?            @relation(fields: [uploadedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([category])
+  @@index([clientId])
+  @@index([projectId])
+  @@map("documents")
+}
+
+model AgencySetting {
+  id              String   @id @default(cuid())
+  key             String   @unique
+  value           Json
+  description     String?
+  updatedByUserId String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@map("agency_settings")
+}
+
+model Meeting {
+  id              String        @id @default(cuid())
+  title           String
+  leadId          String?
+  clientId        String?
+  organizerId     String?
+  createdByUserId String?
+  meetingMethod   MeetingMethod @default(GOOGLE_MEET)
+  meetingLink     String?
+  scheduledAt     DateTime
+  durationMinutes Int           @default(30)
+  participants    Json?
+  agenda          String?
+  notes           String?
+  decisions       String?
+  nextAction      String?
+  followUpDate    DateTime?
+  status          MeetingStatus @default(SCHEDULED)
+  completedAt     DateTime?
+  cancelledAt     DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  lead            Lead?         @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  client          Client?       @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  organizer       Employee?     @relation("MeetingOrganizer", fields: [organizerId], references: [id], onDelete: SetNull)
+  createdByUser   User?         @relation("MeetingCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([leadId, scheduledAt])
+  @@index([clientId, scheduledAt])
+  @@index([organizerId, status, scheduledAt])
+  @@index([status, scheduledAt])
+  @@map("meetings")
+}
+
+model ClientOnboarding {
+  id                 String           @id @default(cuid())
+  clientId           String
+  proposalId         String?
+  contractId         String?
+  projectId          String?          @unique
+  status             OnboardingStatus @default(NOT_STARTED)
+  overrideReason     String?
+  overriddenByUserId String?
+  overriddenAt       DateTime?
+  completedAt        DateTime?
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  client             Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  proposal           Proposal?        @relation(fields: [proposalId], references: [id], onDelete: SetNull)
+  contract           Contract?        @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  project            Project?         @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  items              OnboardingItem[]
+
+  @@index([clientId, status])
+  @@index([proposalId])
+  @@map("client_onboardings")
+}
+
+model OnboardingItem {
+  id                String           @id @default(cuid())
+  onboardingId      String
+  title             String
+  description       String?
+  category          String?
+  isRequired        Boolean          @default(true)
+  isCompleted       Boolean          @default(false)
+  completedAt       DateTime?
+  completedByUserId String?
+  assigneeId        String?
+  sortOrder         Int              @default(0)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+  onboarding        ClientOnboarding @relation(fields: [onboardingId], references: [id], onDelete: Cascade)
+  assignee          Employee?        @relation("OnboardingItemAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+
+  @@index([onboardingId, sortOrder])
+  @@map("onboarding_items")
+}
+
+model WorkflowRule {
+  id                 String              @id @default(cuid())
+  key                String              @unique
+  name               String
+  description        String?
+  category           String
+  triggerEvent       String
+  isEnabled          Boolean             @default(true)
+  conditions         Json?
+  actions            Json?
+  notificationConfig Json?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  executions         WorkflowExecution[]
+
+  @@index([triggerEvent, isEnabled])
+  @@map("workflow_rules")
+}
+
+model WorkflowEvent {
+  id             String              @id @default(cuid())
+  eventKey       String
+  idempotencyKey String              @unique
+  entityType     String
+  entityId       String
+  payload        Json?
+  actorUserId    String?
+  status         WorkflowEventStatus @default(PENDING)
+  attempts       Int                 @default(0)
+  lastError      String?
+  processedAt    DateTime?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  actorUser      User?               @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  executions     WorkflowExecution[]
+
+  @@index([eventKey, status])
+  @@index([entityType, entityId])
+  @@map("workflow_events")
+}
+
+model WorkflowExecution {
+  id               String                  @id @default(cuid())
+  workflowRuleId   String
+  workflowEventId  String?
+  triggerEvent     String
+  entityType       String
+  entityId         String
+  status           WorkflowExecutionStatus
+  summary          String
+  actionsPerformed Json?
+  errorMessage     String?
+  retriedFromId    String?
+  executedAt       DateTime                @default(now())
+  createdAt        DateTime                @default(now())
+  workflowRule     WorkflowRule            @relation(fields: [workflowRuleId], references: [id], onDelete: Cascade)
+  workflowEvent    WorkflowEvent?          @relation(fields: [workflowEventId], references: [id], onDelete: SetNull)
+
+  @@index([workflowRuleId, executedAt])
+  @@index([status, executedAt])
+  @@index([entityType, entityId])
+  @@map("workflow_executions")
+}
+
+model SeoAuditItem {
+  id            String      @id @default(cuid())
+  clientId      String
+  campaignId    String?
+  itemType      SeoItemType @default(KEYWORD)
+  title         String
+  targetUrl     String?
+  keyword       String?
+  currentRank   Int?
+  targetRank    Int?
+  auditScore    Int?
+  status        String      @default("OPEN")
+  notes         String?
+  lastCheckedAt DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  client        Client      @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  campaign      Campaign?   @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+
+  @@index([clientId, itemType])
+  @@index([campaignId])
+  @@map("seo_audit_items")
+}
