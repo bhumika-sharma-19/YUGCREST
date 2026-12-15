@@ -1,6 +1,5 @@
-import { randomBytes } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
-import { recordAuditLog } from "@/lib/audit";
+import { generatePrefixedCode, recordAuditLog } from "@/lib/audit";
 import { INTERACTIVE_TX_OPTIONS } from "@/lib/clients/lead-conversion";
 import { db } from "@/lib/db";
 import {
@@ -10,16 +9,7 @@ import {
 import { dispatchFilteredNotifications } from "@/lib/workflows/notifications";
 import { isSignedContractRequiredForProject } from "@/lib/workflows/settings";
 
-function generateAutoProjectCode(): string {
-  const now = new Date();
-  const datePart = [
-    now.getUTCFullYear(),
-    String(now.getUTCMonth() + 1).padStart(2, "0"),
-    String(now.getUTCDate()).padStart(2, "0"),
-  ].join("");
-  const randomPart = randomBytes(3).toString("hex").toUpperCase();
-  return `YC-PRJ-${datePart}-${randomPart}`;
-}
+const generateAutoProjectCode = () => generatePrefixedCode("YC-PRJ");
 
 function addDays(base: Date, days: number): Date {
   const d = new Date(base);

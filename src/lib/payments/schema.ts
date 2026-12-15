@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { nonEmptyString } from "@/lib/validation";
+import { nonEmptyString, optionalTrimmedString } from "@/lib/validation";
 
 export const PAYMENT_METHOD_VALUES = [
   "BANK_TRANSFER",
@@ -51,14 +51,6 @@ export const PAYMENT_METHOD_META: Record<
     badgeClass: "border-border bg-muted text-muted-foreground",
   },
 };
-
-const optionalTrimmedString = (maxLength: number) =>
-  z
-    .string()
-    .trim()
-    .max(maxLength)
-    .optional()
-    .or(z.literal("").transform(() => undefined));
 
 export const paymentsQuerySchema = z.object({
   search: optionalTrimmedString(120),

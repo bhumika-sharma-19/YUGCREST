@@ -1,9 +1,9 @@
-import { randomBytes } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
-import { recordAuditLog } from "@/lib/audit";
+import { generatePrefixedCode, recordAuditLog } from "@/lib/audit";
 import type { InternalSessionContext } from "@/lib/auth/session";
 import { INTERACTIVE_TX_OPTIONS } from "@/lib/clients/lead-conversion";
 import { db } from "@/lib/db";
+import { round2 } from "@/lib/format";
 import {
   INVOICE_STATUS_VALUES,
   type CreateInvoiceInput,
@@ -178,20 +178,7 @@ type InvoiceSummaryRow = Prisma.InvoiceGetPayload<{
   select: typeof INVOICE_SUMMARY_SELECT;
 }>;
 
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
-
-function generateInvoiceNumber(): string {
-  const now = new Date();
-  const datePart = [
-    now.getUTCFullYear(),
-    String(now.getUTCMonth() + 1).padStart(2, "0"),
-    String(now.getUTCDate()).padStart(2, "0"),
-  ].join("");
-  const randomPart = randomBytes(3).toString("hex").toUpperCase();
-  return `YC-INV-${datePart}-${randomPart}`;
-}
+const generateInvoiceNumber = () => generatePrefixedCode("YC-INV");
 
 export function computeInvoiceFinancials(
   items: InvoiceItemInput[],

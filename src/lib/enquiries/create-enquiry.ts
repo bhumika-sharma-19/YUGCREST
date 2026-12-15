@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
+import { generatePrefixedCode } from "@/lib/audit";
 import { db } from "@/lib/db";
 import {
   resolveServiceSlugFromLabel,
@@ -10,16 +10,7 @@ import { emitAndDispatchWorkflowEvent } from "@/lib/workflows/engine";
 const DEDUP_WINDOW_MS = 10 * 60 * 1000;
 const MAX_LEAD_CODE_ATTEMPTS = 3;
 
-function generateLeadCode(): string {
-  const now = new Date();
-  const datePart = [
-    now.getUTCFullYear(),
-    String(now.getUTCMonth() + 1).padStart(2, "0"),
-    String(now.getUTCDate()).padStart(2, "0"),
-  ].join("");
-  const randomPart = randomBytes(3).toString("hex").toUpperCase();
-  return `YC-LD-${datePart}-${randomPart}`;
-}
+const generateLeadCode = () => generatePrefixedCode("YC-LD");
 
 function isUniqueLeadCodeConflict(error: unknown): boolean {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) {

@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { nonEmptyString } from "@/lib/validation";
+import {
+  nonEmptyString,
+  nullableTrimmedString,
+  optionalTrimmedString,
+} from "@/lib/validation";
 
 export const PROJECT_STATUS_VALUES = [
   "NOT_STARTED",
@@ -121,20 +125,6 @@ export const MILESTONE_STATUS_META: Record<
       "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
   },
 };
-
-const optionalTrimmedString = (maxLength: number) =>
-  z
-    .string()
-    .trim()
-    .max(maxLength)
-    .optional()
-    .or(z.literal("").transform(() => undefined));
-
-const nullableTrimmedString = (maxLength: number) =>
-  z
-    .union([z.string().trim().max(maxLength), z.null()])
-    .optional()
-    .transform((val) => (val === "" ? null : val));
 
 const optionalDateString = (label: string) =>
   z

@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { nonEmptyString } from "@/lib/validation";
+import {
+  nonEmptyString,
+  nullableTrimmedString,
+  optionalTrimmedString,
+} from "@/lib/validation";
 
 export const SEO_ITEM_TYPES = [
   "KEYWORD",
@@ -106,20 +110,6 @@ export const CAMPAIGN_STATUS_META: Record<
     dotClass: "bg-rose-500",
   },
 };
-
-const optionalTrimmedString = (maxLength: number) =>
-  z
-    .string()
-    .trim()
-    .max(maxLength)
-    .optional()
-    .or(z.literal("").transform(() => undefined));
-
-const nullableTrimmedString = (maxLength: number) =>
-  z
-    .union([z.string().trim().max(maxLength), z.null()])
-    .optional()
-    .transform((val) => (val === "" ? null : val));
 
 const optionalBudget = z
   .union([

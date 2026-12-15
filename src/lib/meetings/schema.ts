@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { LEAD_STATUS_VALUES } from "@/lib/leads/schema";
-import { nonEmptyString } from "@/lib/validation";
+import {
+  nonEmptyString,
+  nullableTrimmedString,
+  optionalTrimmedString,
+} from "@/lib/validation";
 
 export const MEETING_METHOD_VALUES = [
   "GOOGLE_MEET",
@@ -49,20 +53,6 @@ export const MEETING_STATUS_META: Record<
     badgeClass: "border-border bg-muted text-muted-foreground",
   },
 };
-
-const optionalTrimmedString = (maxLength: number) =>
-  z
-    .string()
-    .trim()
-    .max(maxLength)
-    .optional()
-    .or(z.literal("").transform(() => undefined));
-
-const nullableTrimmedString = (maxLength: number) =>
-  z
-    .union([z.string().trim().max(maxLength), z.null()])
-    .optional()
-    .transform((val) => (val === "" ? null : val));
 
 const optionalDateString = (label: string) =>
   z

@@ -1,6 +1,5 @@
-import { randomBytes } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
-import { recordAuditLog } from "@/lib/audit";
+import { generatePrefixedCode, recordAuditLog } from "@/lib/audit";
 import type { InternalSessionContext } from "@/lib/auth/session";
 import {
   INTERACTIVE_TX_OPTIONS,
@@ -154,16 +153,7 @@ function serializeLead(row: LeadRow): LeadRecord {
   };
 }
 
-function generateLeadCode(): string {
-  const now = new Date();
-  const datePart = [
-    now.getUTCFullYear(),
-    String(now.getUTCMonth() + 1).padStart(2, "0"),
-    String(now.getUTCDate()).padStart(2, "0"),
-  ].join("");
-  const randomPart = randomBytes(3).toString("hex").toUpperCase();
-  return `YC-LD-${datePart}-${randomPart}`;
-}
+const generateLeadCode = () => generatePrefixedCode("YC-LD");
 
 function buildLeadsWhere(
   query: Partial<LeadsQueryInput>,

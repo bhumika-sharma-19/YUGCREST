@@ -112,8 +112,3 @@ export async function getInternalAuthState(): Promise<InternalAuthState> {
     },
   };
 }
-
-export async function getCurrentInternalSession(): Promise<InternalSessionContext | null> {
-  const state = await getInternalAuthState();
-  return state.status === "authenticated" ? state.context : null;
-}

@@ -1,9 +1,9 @@
-import { randomBytes } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
-import { recordAuditLog } from "@/lib/audit";
+import { generatePrefixedCode, recordAuditLog } from "@/lib/audit";
 import type { InternalSessionContext } from "@/lib/auth/session";
 import { INTERACTIVE_TX_OPTIONS } from "@/lib/clients/lead-conversion";
 import { db } from "@/lib/db";
+import { round2 } from "@/lib/format";
 import type { InvoiceStatusValue } from "@/lib/invoices/schema";
 import type {
   CreatePaymentInput,
@@ -122,20 +122,7 @@ type PaymentRow = Prisma.PaymentGetPayload<{
   select: typeof PAYMENT_SELECT;
 }>;
 
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
-
-function generatePaymentNumber(): string {
-  const now = new Date();
-  const datePart = [
-    now.getUTCFullYear(),
-    String(now.getUTCMonth() + 1).padStart(2, "0"),
-    String(now.getUTCDate()).padStart(2, "0"),
-  ].join("");
-  const randomPart = randomBytes(3).toString("hex").toUpperCase();
-  return `YC-PAY-${datePart}-${randomPart}`;
-}
+const generatePaymentNumber = () => generatePrefixedCode("YC-PAY");
 
 function serializePayment(row: PaymentRow): PaymentRecord {
   return {

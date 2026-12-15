@@ -1,36 +1,30 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# YUGCREST — Digital Growth, Business Management & Technology Platform
 
-## Getting Started
+YUGCREST is a unified public business website and interconnected internal Agency Management System built with Next.js App Router, TypeScript, Tailwind CSS v4, Prisma, and Neon PostgreSQL.
 
-First, run the development server:
+## Stack
+
+- **Framework:** Next.js 16 (App Router, Turbopack)
+- **Language:** TypeScript (strict)
+- **Database & ORM:** PostgreSQL (Neon) + Prisma (`@prisma/adapter-pg`, `pg`)
+- **Authentication:** Neon Managed Auth (`@neon/auth`) + role-based access control (`7` roles, `58` permissions)
+- **Styling & UI:** Tailwind CSS v4, `shadcn/ui`, `lucide-react`
+- **Validation:** Zod
+
+## Key Modules
+
+- **Public Website (`src/app/(public)`):** Home, Services (`/services`), Business Management (`/business-management`), Development (`/development`), Portfolio (`/portfolio`), About (`/about`), and Consultation Lead Capture (`/contact` -> `/api/enquiries`).
+- **Admin Dashboard (`src/app/admin/(shell)`):** Connected CRM Leads & Meetings, Proposals & Contracts, Clients & Automated Onboarding, Services & Packages, Projects/Milestones/Tasks with Review Flow, Team & Payroll, Invoices/Payments/Expenses/Finance, Marketing Campaigns/Creatives/SEO, Reports & Exports, Settings & RBAC, Documents, and Event-Driven Workflow Automations.
+
+## Scripts
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run dev           # Start development server
+npm run build         # Production build
+npm run start         # Start production server
+npm run lint          # Run ESLint
+npm run db:seed       # Seed baseline roles, permissions, departments, categories, rules
+npm run create-owner  # Create or promote an owner user
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+See [docs/PROGRESS.md](./docs/PROGRESS.md) for architecture and implementation logs.

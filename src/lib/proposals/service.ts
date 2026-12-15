@@ -1,9 +1,9 @@
-import { randomBytes } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
-import { recordAuditLog } from "@/lib/audit";
+import { generatePrefixedCode, recordAuditLog } from "@/lib/audit";
 import type { InternalSessionContext } from "@/lib/auth/session";
 import { INTERACTIVE_TX_OPTIONS } from "@/lib/clients/lead-conversion";
 import { db } from "@/lib/db";
+import { round2 } from "@/lib/format";
 import {
   PROPOSAL_STATUS_VALUES,
   type CreateProposalInput,
@@ -161,10 +161,6 @@ type ProposalSummaryRow = Prisma.ProposalGetPayload<{
   select: typeof PROPOSAL_SUMMARY_SELECT;
 }>;
 
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
-
 function normalizeDeliverablesJson(raw: Prisma.JsonValue | null): string[] {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -172,16 +168,7 @@ function normalizeDeliverablesJson(raw: Prisma.JsonValue | null): string[] {
     .filter((entry) => entry.length > 0);
 }
 
-function generateProposalNumber(): string {
-  const now = new Date();
-  const datePart = [
-    now.getUTCFullYear(),
-    String(now.getUTCMonth() + 1).padStart(2, "0"),
-    String(now.getUTCDate()).padStart(2, "0"),
-  ].join("");
-  const randomPart = randomBytes(3).toString("hex").toUpperCase();
-  return `YC-PRP-${datePart}-${randomPart}`;
-}
+const generateProposalNumber = () => generatePrefixedCode("YC-PRP");
 
 function serializeProposalSummary(
   row: ProposalSummaryRow

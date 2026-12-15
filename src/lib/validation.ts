@@ -7,6 +7,20 @@ export const nonEmptyString = (label: string, maxLength = 255) =>
     .min(1, `${label} is required`)
     .max(maxLength, `${label} must be at most ${maxLength} characters`);
 
+export const optionalTrimmedString = (maxLength: number) =>
+  z
+    .string()
+    .trim()
+    .max(maxLength)
+    .optional()
+    .or(z.literal("").transform(() => undefined));
+
+export const nullableTrimmedString = (maxLength: number) =>
+  z
+    .union([z.string().trim().max(maxLength), z.null()])
+    .optional()
+    .transform((val) => (val === "" ? null : val));
+
 export const emailSchema = z
   .string({ error: "Email is required" })
   .trim()

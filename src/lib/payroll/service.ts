@@ -2,6 +2,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { recordAuditLog } from "@/lib/audit";
 import type { InternalSessionContext } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { round2 } from "@/lib/format";
 import {
   MONTH_NAMES,
   type CreateSalaryInput,
@@ -93,10 +94,6 @@ const SALARY_SELECT = {
 type SalaryRow = Prisma.SalaryRecordGetPayload<{
   select: typeof SALARY_SELECT;
 }>;
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
 
 export function computeNetSalary(
   baseSalary: number,

@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { PROJECT_PRIORITY_VALUES } from "@/lib/projects/schema";
-import { nonEmptyString } from "@/lib/validation";
+import {
+  nonEmptyString,
+  nullableTrimmedString,
+  optionalTrimmedString,
+} from "@/lib/validation";
 
 export const TASK_STATUS_VALUES = [
   "TODO",
@@ -68,20 +72,6 @@ export const TASK_STATUS_META: Record<
     dotClass: "bg-emerald-500",
   },
 };
-
-const optionalTrimmedString = (maxLength: number) =>
-  z
-    .string()
-    .trim()
-    .max(maxLength)
-    .optional()
-    .or(z.literal("").transform(() => undefined));
-
-const nullableTrimmedString = (maxLength: number) =>
-  z
-    .union([z.string().trim().max(maxLength), z.null()])
-    .optional()
-    .transform((val) => (val === "" ? null : val));
 
 const optionalDateString = (label: string) =>
   z

@@ -1,13 +1,5 @@
 import { z } from "zod";
-import { nonEmptyString } from "@/lib/validation";
-
-const optionalTrimmedString = (maxLength: number) =>
-  z
-    .string()
-    .trim()
-    .max(maxLength)
-    .optional()
-    .or(z.literal("").transform(() => undefined));
+import { nonEmptyString, optionalTrimmedString } from "@/lib/validation";
 
 export const timeEntriesQuerySchema = z.object({
   taskId: optionalTrimmedString(64),

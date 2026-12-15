@@ -1,6 +1,5 @@
-import { randomBytes } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
-import { recordAuditLog } from "@/lib/audit";
+import { generatePrefixedCode, recordAuditLog } from "@/lib/audit";
 import { hasPermission } from "@/lib/auth/rbac";
 import type { InternalSessionContext } from "@/lib/auth/session";
 import { INTERACTIVE_TX_OPTIONS } from "@/lib/clients/lead-conversion";
@@ -145,16 +144,7 @@ type ContractSummaryRow = Prisma.ContractGetPayload<{
   select: typeof CONTRACT_SUMMARY_SELECT;
 }>;
 
-function generateContractNumber(): string {
-  const now = new Date();
-  const datePart = [
-    now.getUTCFullYear(),
-    String(now.getUTCMonth() + 1).padStart(2, "0"),
-    String(now.getUTCDate()).padStart(2, "0"),
-  ].join("");
-  const randomPart = randomBytes(3).toString("hex").toUpperCase();
-  return `YC-CNT-${datePart}-${randomPart}`;
-}
+const generateContractNumber = () => generatePrefixedCode("YC-CNT");
 
 function serializeContractSummary(
   row: ContractSummaryRow

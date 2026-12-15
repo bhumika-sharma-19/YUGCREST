@@ -1,6 +1,7 @@
 import { hasAnyPermission, hasPermission } from "@/lib/auth/rbac";
 import type { InternalSessionContext } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { round2 } from "@/lib/format";
 
 export const REPORT_RANGE_VALUES = ["30d", "90d", "ytd", "365d"] as const;
 export type ReportRangeValue = (typeof REPORT_RANGE_VALUES)[number];
@@ -87,10 +88,6 @@ export interface AgencyReportData {
     manualMetricsCount: number;
     verifiedMetricsCount: number;
   } | null;
-}
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
 }
 
 export function resolveReportRange(range: ReportRangeValue = "30d"): {

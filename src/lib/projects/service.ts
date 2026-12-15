@@ -1,7 +1,6 @@
-import { randomBytes } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
 import { getProjectActivityTimeline, type ActivityTimelineEntry } from "@/lib/activity/service";
-import { recordAuditLog } from "@/lib/audit";
+import { generatePrefixedCode, recordAuditLog } from "@/lib/audit";
 import { hasPermission } from "@/lib/auth/rbac";
 import type { InternalSessionContext } from "@/lib/auth/session";
 import { INTERACTIVE_TX_OPTIONS } from "@/lib/clients/lead-conversion";
@@ -225,16 +224,7 @@ type ProjectSummaryRow = Prisma.ProjectGetPayload<{
   select: typeof PROJECT_SUMMARY_SELECT;
 }>;
 
-function generateProjectCode(): string {
-  const now = new Date();
-  const datePart = [
-    now.getUTCFullYear(),
-    String(now.getUTCMonth() + 1).padStart(2, "0"),
-    String(now.getUTCDate()).padStart(2, "0"),
-  ].join("");
-  const randomPart = randomBytes(3).toString("hex").toUpperCase();
-  return `YC-PRJ-${datePart}-${randomPart}`;
-}
+const generateProjectCode = () => generatePrefixedCode("YC-PRJ");
 
 export function canViewProjectBudget(session: InternalSessionContext): boolean {
   return (

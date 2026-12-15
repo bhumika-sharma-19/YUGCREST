@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { round2 } from "@/lib/format";
 import { INCOME_TYPE_META, type IncomeTypeValue } from "@/lib/invoices/schema";
 import { MONTH_NAMES } from "@/lib/payroll/schema";
 
@@ -50,10 +51,6 @@ export interface FinanceSummaryResult {
   monthlyCashflow: MonthlyCashflowRow[];
   incomeMix: IncomeMixRow[];
   topClients: ClientFinanceRow[];
-}
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
 }
 
 export async function getFinanceSummary(options: {

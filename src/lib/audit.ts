@@ -1,5 +1,20 @@
+import { randomBytes } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
+
+/**
+ * Generates a unique date-stamped business reference code (e.g. YC-LD-20261213-A1B2C3).
+ */
+export function generatePrefixedCode(prefix: string): string {
+  const now = new Date();
+  const datePart = [
+    now.getUTCFullYear(),
+    String(now.getUTCMonth() + 1).padStart(2, "0"),
+    String(now.getUTCDate()).padStart(2, "0"),
+  ].join("");
+  const randomPart = randomBytes(3).toString("hex").toUpperCase();
+  return `${prefix}-${datePart}-${randomPart}`;
+}
 
 export interface RecordAuditLogInput {
   actorUserId?: string | null;

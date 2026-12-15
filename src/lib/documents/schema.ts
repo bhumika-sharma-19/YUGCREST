@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { nonEmptyString } from "@/lib/validation";
+import { nonEmptyString, optionalTrimmedString } from "@/lib/validation";
 
 export const DOCUMENT_CATEGORY_VALUES = [
   "PROPOSAL",
@@ -63,14 +63,6 @@ export const DOCUMENT_CATEGORY_META: Record<
     badgeClass: "border-border bg-muted text-muted-foreground",
   },
 };
-
-const optionalTrimmedString = (maxLength: number) =>
-  z
-    .string()
-    .trim()
-    .max(maxLength)
-    .optional()
-    .or(z.literal("").transform(() => undefined));
 
 const optionalSizeBytes = z
   .union([

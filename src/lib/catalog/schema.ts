@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { nonEmptyString } from "@/lib/validation";
+import {
+  nonEmptyString,
+  nullableTrimmedString,
+  optionalTrimmedString,
+} from "@/lib/validation";
 
 export const SERVICE_CATEGORY_VALUES = [
   "DIGITAL_MARKETING",
@@ -71,20 +75,6 @@ export const CATALOG_BILLING_FREQUENCY_VALUES = [
   "ONE_TIME",
   "CUSTOM",
 ] as const;
-
-const optionalTrimmedString = (maxLength: number) =>
-  z
-    .string()
-    .trim()
-    .max(maxLength)
-    .optional()
-    .or(z.literal("").transform(() => undefined));
-
-const nullableTrimmedString = (maxLength: number) =>
-  z
-    .union([z.string().trim().max(maxLength), z.null()])
-    .optional()
-    .transform((val) => (val === "" ? null : val));
 
 const deliverablesSchema = z
   .union([z.array(z.string().trim().max(200)), z.string(), z.null()])

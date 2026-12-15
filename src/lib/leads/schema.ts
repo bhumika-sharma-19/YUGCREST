@@ -3,6 +3,7 @@ import {
   emailSchema,
   nonEmptyString,
   optionalPhoneSchema,
+  optionalTrimmedString,
   paginationQuerySchema,
 } from "@/lib/validation";
 
@@ -95,14 +96,6 @@ export const LEAD_STATUS_META: Record<
     dotClass: "bg-rose-500",
   },
 };
-
-const optionalTrimmedString = (maxLength: number) =>
-  z
-    .string()
-    .trim()
-    .max(maxLength)
-    .optional()
-    .or(z.literal("").transform(() => undefined));
 
 const optionalDateString = (label: string) =>
   z

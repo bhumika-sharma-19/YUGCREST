@@ -2,6 +2,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { recordAuditLog } from "@/lib/audit";
 import type { InternalSessionContext } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { round2 } from "@/lib/format";
 import type {
   CreateExpenseInput,
   ExpensesQueryInput,
@@ -112,10 +113,6 @@ const EXPENSE_SELECT = {
 type ExpenseRow = Prisma.ExpenseGetPayload<{
   select: typeof EXPENSE_SELECT;
 }>;
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
 
 function serializeExpense(row: ExpenseRow): ExpenseRecord {
   return {

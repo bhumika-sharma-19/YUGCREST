@@ -1,8 +1,8 @@
-import { randomBytes } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
-import { recordAuditLog } from "@/lib/audit";
+import { generatePrefixedCode, recordAuditLog } from "@/lib/audit";
 import type { InternalSessionContext } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { round2 } from "@/lib/format";
 import {
   CAMPAIGN_STATUS_VALUES,
   type CampaignPlatformValue,
@@ -158,20 +158,7 @@ type CampaignRow = Prisma.CampaignGetPayload<{
   select: typeof CAMPAIGN_SELECT;
 }>;
 
-function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
-
-function generateCampaignCode(): string {
-  const now = new Date();
-  const datePart = [
-    now.getUTCFullYear(),
-    String(now.getUTCMonth() + 1).padStart(2, "0"),
-    String(now.getUTCDate()).padStart(2, "0"),
-  ].join("");
-  const randomPart = randomBytes(3).toString("hex").toUpperCase();
-  return `YC-CMP-${datePart}-${randomPart}`;
-}
+const generateCampaignCode = () => generatePrefixedCode("YC-CMP");
 
 function serializeCampaign(
   row: CampaignRow,

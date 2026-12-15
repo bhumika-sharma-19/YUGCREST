@@ -2,7 +2,9 @@ import { z } from "zod";
 import {
   emailSchema,
   nonEmptyString,
+  nullableTrimmedString,
   optionalPhoneSchema,
+  optionalTrimmedString,
   paginationQuerySchema,
 } from "@/lib/validation";
 
@@ -42,20 +44,6 @@ export const CLIENT_STATUS_META: Record<
     dotClass: "bg-slate-400",
   },
 };
-
-const optionalTrimmedString = (maxLength: number) =>
-  z
-    .string()
-    .trim()
-    .max(maxLength)
-    .optional()
-    .or(z.literal("").transform(() => undefined));
-
-const nullableTrimmedString = (maxLength: number) =>
-  z
-    .union([z.string().trim().max(maxLength), z.null()])
-    .optional()
-    .transform((val) => (val === "" ? null : val));
 
 const optionalDateString = (label: string) =>
   z

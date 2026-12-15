@@ -1,6 +1,5 @@
-import { randomBytes } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
-import { recordAuditLog } from "@/lib/audit";
+import { generatePrefixedCode, recordAuditLog } from "@/lib/audit";
 import type { InternalSessionContext } from "@/lib/auth/session";
 import type { ConvertLeadToClientInput } from "@/lib/clients/schema";
 
@@ -48,14 +47,7 @@ export const CLIENT_SELECT = {
 export type ClientRow = Prisma.ClientGetPayload<{ select: typeof CLIENT_SELECT }>;
 
 export function generateClientCode(): string {
-  const now = new Date();
-  const datePart = [
-    now.getUTCFullYear(),
-    String(now.getUTCMonth() + 1).padStart(2, "0"),
-    String(now.getUTCDate()).padStart(2, "0"),
-  ].join("");
-  const randomPart = randomBytes(3).toString("hex").toUpperCase();
-  return `YC-CL-${datePart}-${randomPart}`;
+  return generatePrefixedCode("YC-CL");
 }
 
 function isUniqueClientCodeConflict(error: unknown): boolean {

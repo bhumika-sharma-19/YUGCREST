@@ -1,20 +1,10 @@
 import { z } from "zod";
 import { PAYMENT_METHOD_VALUES } from "@/lib/payments/schema";
-import { nonEmptyString } from "@/lib/validation";
-
-const optionalTrimmedString = (maxLength: number) =>
-  z
-    .string()
-    .trim()
-    .max(maxLength)
-    .optional()
-    .or(z.literal("").transform(() => undefined));
-
-const nullableTrimmedString = (maxLength: number) =>
-  z
-    .union([z.string().trim().max(maxLength), z.null()])
-    .optional()
-    .transform((val) => (val === "" ? null : val));
+import {
+  nonEmptyString,
+  nullableTrimmedString,
+  optionalTrimmedString,
+} from "@/lib/validation";
 
 export const expensesQuerySchema = z.object({
   search: optionalTrimmedString(120),
