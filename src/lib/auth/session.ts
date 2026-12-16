@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { auth } from "@/lib/auth/server";
 import { db } from "@/lib/db";
 
@@ -35,7 +36,9 @@ export type InternalAuthState =
  * Resolves the current Neon Auth session and synchronizes it with an active
  * internal `public.users` record, its assigned Role, and its RBAC Permissions.
  */
-export async function getInternalAuthState(): Promise<InternalAuthState> {
+export const getInternalAuthState = cache(resolveInternalAuthState);
+
+async function resolveInternalAuthState(): Promise<InternalAuthState> {
   const { data: session } = await auth.getSession();
   const authUser = session?.user;
 

@@ -2,8 +2,9 @@
 // Stage 0, Task 0.6–0.8: Auth, Team, RBAC, CRM, Commercial, Delivery, Finance & Marketing
 
 generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {
@@ -467,6 +468,7 @@ model Lead {
   @@index([enquiryDate])
   @@index([email])
   @@index([source, enquiryDate])
+  @@index([archivedAt, status, enquiryDate])
   @@map("leads")
 }
 
@@ -524,6 +526,7 @@ model Client {
 
   @@index([status])
   @@index([accountManagerId])
+  @@index([archivedAt, status, startDate])
   @@map("clients")
 }
 
@@ -748,6 +751,7 @@ model Project {
   @@index([contractId])
   @@index([managerId])
   @@index([dueDate])
+  @@index([archivedAt, status, dueDate])
   @@map("projects")
 }
 
@@ -824,6 +828,7 @@ model Task {
   @@index([assigneeId, status])
   @@index([reviewerId, status])
   @@index([dueDate])
+  @@index([archivedAt, status, dueDate])
   @@map("tasks")
 }
 
@@ -895,6 +900,7 @@ model Invoice {
   @@index([clientId, status])
   @@index([projectId])
   @@index([dueDate])
+  @@index([archivedAt, status, invoiceDate])
   @@map("invoices")
 }
 
@@ -939,6 +945,7 @@ model Payment {
 
   @@index([invoiceId])
   @@index([clientId, paymentDate])
+  @@index([paymentDate])
   @@map("payments")
 }
 
@@ -978,6 +985,7 @@ model Expense {
   @@index([categoryId, expenseDate])
   @@index([clientId])
   @@index([projectId])
+  @@index([expenseDate])
   @@map("expenses")
 }
 

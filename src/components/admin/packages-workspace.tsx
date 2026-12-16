@@ -76,6 +76,7 @@ export function PackagesWorkspace({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formModal, setFormModal] = useState<PackageFormState | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -134,6 +135,7 @@ export function PackagesWorkspace({
   }
 
   function openCreateModal() {
+    setModalError(null);
     setFormModal({
       mode: "create",
       serviceId: serviceFilter || servicesList[0]?.id || "",
@@ -150,6 +152,7 @@ export function PackagesWorkspace({
   }
 
   function openEditModal(pkg: PackageRecord) {
+    setModalError(null);
     setFormModal({
       mode: "edit",
       id: pkg.id,
@@ -171,6 +174,7 @@ export function PackagesWorkspace({
     event.preventDefault();
     if (!formModal) return;
     setSaving(true);
+    setModalError(null);
     setFeedback(null);
 
     try {
@@ -194,9 +198,9 @@ export function PackagesWorkspace({
             formModal.durationMonths === ""
               ? null
               : Number(formModal.durationMonths),
-          durationLabel: formModal.durationLabel || null,
+          durationLabel: formModal.durationLabel.trim() || (isCreate ? undefined : null),
           status: formModal.status,
-          description: formModal.description || null,
+          description: formModal.description.trim() || (isCreate ? undefined : null),
           deliverables: formModal.deliverablesText,
         }),
       });
@@ -207,14 +211,12 @@ export function PackagesWorkspace({
       };
 
       if (!response.ok || !payload.ok) {
-        setFeedback({
-          type: "error",
-          text: payload.error ?? "Unable to save package.",
-        });
+        setModalError(payload.error ?? "Unable to save package.");
         return;
       }
 
       setFormModal(null);
+      setModalError(null);
       await fetchPackages();
       setFeedback({
         type: "success",
@@ -222,10 +224,7 @@ export function PackagesWorkspace({
       });
       router.refresh();
     } catch {
-      setFeedback({
-        type: "error",
-        text: "Network error while saving package.",
-      });
+      setModalError("Network error while saving package.");
     } finally {
       setSaving(false);
     }
@@ -611,12 +610,22 @@ export function PackagesWorkspace({
               </div>
               <button
                 type="button"
-                onClick={() => setFormModal(null)}
+                onClick={() => {
+                  setFormModal(null);
+                  setModalError(null);
+                }}
                 className="rounded-lg p-1 text-muted-foreground hover:bg-muted"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            {modalError ? (
+              <div className="mt-4 flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{modalError}</span>
+              </div>
+            ) : null}
 
             <form onSubmit={handleFormSubmit} className="mt-4 space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">

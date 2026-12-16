@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { generateAiReply } from "@/lib/ai";
-import { auth } from "@/lib/auth/server";
+import { requireApiSession } from "@/lib/auth/rbac";
 
 export async function POST(request: Request) {
-  const { data: session } = await auth.getSession();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const authResult = await requireApiSession();
+  if (!authResult.ok) {
+    return authResult.response;
   }
 
   let body: { prompt?: unknown };
@@ -31,8 +31,9 @@ export async function POST(request: Request) {
       model: result.response.modelId,
     });
   } catch (error) {
+    const isProd = process.env.NODE_ENV === "production";
     const message =
-      error instanceof Error ? error.message : "AI generation failed";
+      !isProd && error instanceof Error ? error.message : "AI generation failed";
     return NextResponse.json({ ok: false, error: message }, { status: 502 });
   }
 }

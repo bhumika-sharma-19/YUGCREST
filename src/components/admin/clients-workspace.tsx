@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -12,7 +13,12 @@ import {
   RotateCcw,
   Search,
 } from "lucide-react";
-import { ClientCreateModal } from "@/components/admin/client-create-modal";
+
+const ClientCreateModal = dynamic(() =>
+  import("@/components/admin/client-create-modal").then(
+    (m) => m.ClientCreateModal
+  )
+);
 import { Button } from "@/components/ui/button";
 import {
   CLIENT_STATUS_META,
@@ -63,16 +69,34 @@ export function ClientsWorkspace({
     text: string;
   } | null>(null);
 
+  const fetchAbortRef = useRef<AbortController | null>(null);
+  const lastFetchedSearchRef = useRef("");
+
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (trimmed === lastFetchedSearchRef.current) return;
+    const timer = setTimeout(() => {
+      void fetchClients({ search });
+    }, 300);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
   async function fetchClients(overrides?: {
     search?: string;
     status?: string;
     accountManagerId?: string;
     includeArchived?: boolean;
   }) {
+    fetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+
     setLoading(true);
     setFeedback(null);
 
     const qSearch = overrides?.search ?? search;
+    lastFetchedSearchRef.current = qSearch.trim();
     const qStatus = overrides?.status ?? statusFilter;
     const qManager = overrides?.accountManagerId ?? managerFilter;
     const qArchived = overrides?.includeArchived ?? includeArchived;
@@ -86,7 +110,9 @@ export function ClientsWorkspace({
     if (qArchived) params.set("includeArchived", "true");
 
     try {
-      const response = await fetch(`/api/admin/clients?${params.toString()}`);
+      const response = await fetch(`/api/admin/clients?${params.toString()}`, {
+        signal: controller.signal,
+      });
       const payload = (await response.json()) as {
         ok: boolean;
         error?: string;
@@ -105,13 +131,16 @@ export function ClientsWorkspace({
       if (payload.statusCounts) {
         setStatusCounts(payload.statusCounts);
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       setFeedback({
         type: "error",
         text: "Network error while loading clients.",
       });
     } finally {
-      setLoading(false);
+      if (fetchAbortRef.current === controller) {
+        setLoading(false);
+      }
     }
   }
 

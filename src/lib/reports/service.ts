@@ -118,11 +118,58 @@ export function resolveReportRange(range: ReportRangeValue = "30d"): {
   return { range, label, from, to };
 }
 
+interface ReportClientStatsRow {
+  total_clients: number;
+  active_clients: number;
+  new_clients: number;
+}
+
+interface ReportClientServiceRow {
+  service_name: string;
+  count: number;
+}
+
+interface ReportProjectStatsRow {
+  active_projects: number;
+  completed_projects: number;
+  delayed_projects: number;
+  project_budget_total: number;
+}
+
+interface ReportTaskStatsRow {
+  completed_in_period: number;
+  overdue_open: number;
+}
+
+interface ReportMilestoneStatsRow {
+  total_milestones: number;
+  completed_milestones: number;
+}
+
+interface ReportTimeSummaryRow {
+  total_minutes: number;
+  billable_minutes: number;
+}
+
+interface ReportTimeContributorRow {
+  employee_id: string;
+  full_name: string;
+  logged_minutes: number;
+  billable_minutes: number;
+}
+
+interface ReportInvoiceStatsRow {
+  invoiced_total: number;
+  outstanding_receivables: number;
+  overdue_receivables: number;
+}
+
 export async function generateAgencyReport(
   actor: InternalSessionContext,
   range: ReportRangeValue = "30d"
 ): Promise<AgencyReportData> {
   const { label, from, to } = resolveReportRange(range);
+  const now = new Date();
 
   const visibility: ReportVisibility = {
     crm: hasAnyPermission(actor, ["leads.read", "clients.read"]),
@@ -145,32 +192,48 @@ export async function generateAgencyReport(
           where: { archivedAt: null, createdAt: { gte: from, lte: to } },
           _count: { _all: true },
         }),
-        db.client.count({
-          where: { archivedAt: null, status: "ACTIVE" },
-        }),
-        db.proposal.count({
+        db.$queryRaw<ReportClientStatsRow[]>`
+          SELECT
+            COUNT(*)::int AS total_clients,
+            COUNT(*) FILTER (WHERE "status"::text = 'ACTIVE')::int AS active_clients,
+            COUNT(*) FILTER (
+              WHERE "createdAt" >= ${from} AND "createdAt" <= ${to}
+            )::int AS new_clients
+          FROM "clients"
+          WHERE "archivedAt" IS NULL
+        `,
+        db.proposal.groupBy({
+          by: ["status"],
           where: {
             createdAt: { gte: from, lte: to },
             status: { in: ["SENT", "VIEWED", "ACCEPTED", "REJECTED", "EXPIRED"] },
           },
-        }),
-        db.proposal.count({
-          where: {
-            createdAt: { gte: from, lte: to },
-            status: "ACCEPTED",
-          },
+          _count: { _all: true },
         }),
         db.contract.count({
           where: { archivedAt: null, status: "ACTIVE" },
         }),
+        db.$queryRaw<ReportClientServiceRow[]>`
+          SELECT
+            COALESCE(s."name", 'Custom Service') AS service_name,
+            COUNT(*)::int AS count
+          FROM "client_services" cs
+          INNER JOIN "clients" c ON c."id" = cs."clientId"
+          LEFT JOIN "services" s ON s."id" = cs."serviceId"
+          WHERE cs."status"::text = 'ACTIVE'
+            AND c."archivedAt" IS NULL
+          GROUP BY COALESCE(s."name", 'Custom Service')
+          ORDER BY COUNT(*) DESC
+          LIMIT 8
+        `,
       ]).then(
         ([
           byStatus,
           bySource,
-          activeClients,
-          proposalsSent,
-          proposalsAccepted,
+          clientStatsRows,
+          proposalGroups,
           activeContractsCount,
+          clientServicesRows,
         ]) => {
           let totalLeads = 0;
           let wonLeads = 0;
@@ -180,6 +243,20 @@ export async function generateAgencyReport(
             if (row.status === "WON") wonLeads += row._count._all;
             if (row.status === "LOST") lostLeads += row._count._all;
           }
+
+          let proposalsSent = 0;
+          let proposalsAccepted = 0;
+          for (const row of proposalGroups) {
+            proposalsSent += row._count._all;
+            if (row.status === "ACCEPTED") proposalsAccepted += row._count._all;
+          }
+
+          const clientStats = clientStatsRows[0] ?? {
+            total_clients: 0,
+            active_clients: 0,
+            new_clients: 0,
+          };
+
           return {
             totalLeads,
             wonLeads,
@@ -188,7 +265,19 @@ export async function generateAgencyReport(
               totalLeads > 0
                 ? Math.round((wonLeads / totalLeads) * 1000) / 10
                 : 0,
-            activeClients,
+            activeClients: clientStats.active_clients,
+            newClientsInPeriod: clientStats.new_clients,
+            clientRetentionRate:
+              clientStats.total_clients > 0
+                ? round2(
+                    (clientStats.active_clients / clientStats.total_clients) *
+                      100
+                  )
+                : 100,
+            clientsByService: clientServicesRows.map((row) => ({
+              serviceName: row.service_name,
+              count: row.count,
+            })),
             proposalsSent,
             proposalsAccepted,
             proposalAcceptanceRate:
@@ -210,90 +299,139 @@ export async function generateAgencyReport(
   // Delivery
   const deliveryPromise = visibility.delivery
     ? Promise.all([
-        db.project.count({
-          where: {
-            archivedAt: null,
-            status: { in: ["NOT_STARTED", "IN_PROGRESS", "ON_HOLD"] },
-          },
+        db.$queryRaw<ReportProjectStatsRow[]>`
+          SELECT
+            COUNT(*) FILTER (
+              WHERE "status"::text IN ('NOT_STARTED', 'IN_PROGRESS', 'ON_HOLD')
+            )::int AS active_projects,
+            COUNT(*) FILTER (
+              WHERE "status"::text = 'COMPLETED'
+            )::int AS completed_projects,
+            COUNT(*) FILTER (
+              WHERE "status"::text NOT IN ('COMPLETED', 'CANCELLED')
+                AND "dueDate" < ${now}
+            )::int AS delayed_projects,
+            COALESCE(
+              SUM("budget") FILTER (WHERE "status"::text <> 'CANCELLED'),
+              0
+            )::double precision AS project_budget_total
+          FROM "projects"
+          WHERE "archivedAt" IS NULL
+        `,
+        db.$queryRaw<ReportTaskStatsRow[]>`
+          SELECT
+            COUNT(*) FILTER (
+              WHERE "status"::text = 'COMPLETED'
+                AND "completedAt" >= ${from}
+                AND "completedAt" <= ${to}
+            )::int AS completed_in_period,
+            COUNT(*) FILTER (
+              WHERE "status"::text <> 'COMPLETED' AND "dueDate" < ${to}
+            )::int AS overdue_open
+          FROM "tasks"
+          WHERE "archivedAt" IS NULL
+        `,
+        db.$queryRaw<ReportMilestoneStatsRow[]>`
+          SELECT
+            COUNT(*)::int AS total_milestones,
+            COUNT(*) FILTER (
+              WHERE pm."status"::text = 'COMPLETED'
+            )::int AS completed_milestones
+          FROM "project_milestones" pm
+          INNER JOIN "projects" p ON p."id" = pm."projectId"
+          WHERE p."archivedAt" IS NULL
+        `,
+        db.expense.aggregate({
+          where: { projectId: { not: null } },
+          _sum: { amount: true },
         }),
-        db.task.count({
-          where: {
-            archivedAt: null,
-            status: "COMPLETED",
-            completedAt: { gte: from, lte: to },
-          },
-        }),
-        db.task.count({
-          where: {
-            archivedAt: null,
-            status: { not: "COMPLETED" },
-            dueDate: { lt: to },
-          },
-        }),
-        db.timeEntry.aggregate({
-          where: { workDate: { gte: from, lte: to } },
-          _sum: { durationMinutes: true },
-        }),
-        db.timeEntry.aggregate({
-          where: { workDate: { gte: from, lte: to }, isBillable: true },
-          _sum: { durationMinutes: true },
-        }),
-        db.timeEntry.groupBy({
-          by: ["employeeId"],
-          where: { workDate: { gte: from, lte: to } },
-          _sum: { durationMinutes: true },
-        }),
-        db.timeEntry.groupBy({
-          by: ["employeeId"],
-          where: { workDate: { gte: from, lte: to }, isBillable: true },
-          _sum: { durationMinutes: true },
-        }),
-        db.employee.findMany({
-          where: { archivedAt: null },
-          select: { id: true, fullName: true },
-        }),
+        db.$queryRaw<ReportTimeSummaryRow[]>`
+          SELECT
+            COALESCE(SUM("durationMinutes"), 0)::int AS total_minutes,
+            COALESCE(
+              SUM("durationMinutes") FILTER (WHERE "isBillable" = true),
+              0
+            )::int AS billable_minutes
+          FROM "time_entries"
+          WHERE "workDate" >= ${from} AND "workDate" <= ${to}
+        `,
+        db.$queryRaw<ReportTimeContributorRow[]>`
+          SELECT
+            te."employeeId" AS employee_id,
+            COALESCE(e."fullName", 'Employee') AS full_name,
+            COALESCE(SUM(te."durationMinutes"), 0)::int AS logged_minutes,
+            COALESCE(
+              SUM(te."durationMinutes") FILTER (WHERE te."isBillable" = true),
+              0
+            )::int AS billable_minutes
+          FROM "time_entries" te
+          LEFT JOIN "employees" e ON e."id" = te."employeeId"
+          WHERE te."workDate" >= ${from} AND te."workDate" <= ${to}
+          GROUP BY te."employeeId", e."fullName"
+          ORDER BY logged_minutes DESC
+          LIMIT 8
+        `,
       ]).then(
         ([
-          activeProjects,
-          completedTasksInPeriod,
-          overdueOpenTasks,
-          totalTimeAgg,
-          billableTimeAgg,
-          groupedTotal,
-          groupedBillable,
-          employees,
+          projectStatsRows,
+          taskStatsRows,
+          milestoneStatsRows,
+          projectExpenseAgg,
+          timeSummaryRows,
+          contributorRows,
         ]) => {
-          const totalLoggedMinutes = totalTimeAgg._sum.durationMinutes ?? 0;
-          const billableMinutes = billableTimeAgg._sum.durationMinutes ?? 0;
-          const empNameMap = new Map(employees.map((e) => [e.id, e.fullName]));
-          const billableMap = new Map(
-            groupedBillable.map((r) => [
-              r.employeeId,
-              r._sum.durationMinutes ?? 0,
-            ])
-          );
+          const projectStats = projectStatsRows[0] ?? {
+            active_projects: 0,
+            completed_projects: 0,
+            delayed_projects: 0,
+            project_budget_total: 0,
+          };
+          const taskStats = taskStatsRows[0] ?? {
+            completed_in_period: 0,
+            overdue_open: 0,
+          };
+          const milestoneStats = milestoneStatsRows[0] ?? {
+            total_milestones: 0,
+            completed_milestones: 0,
+          };
+          const timeSummary = timeSummaryRows[0] ?? {
+            total_minutes: 0,
+            billable_minutes: 0,
+          };
 
-          const topContributors = groupedTotal
-            .map((r) => ({
-              employeeId: r.employeeId,
-              fullName: empNameMap.get(r.employeeId) ?? "Employee",
-              loggedMinutes: r._sum.durationMinutes ?? 0,
-              billableMinutes: billableMap.get(r.employeeId) ?? 0,
-            }))
-            .sort((a, b) => b.loggedMinutes - a.loggedMinutes)
-            .slice(0, 8);
+          const totalLoggedMinutes = timeSummary.total_minutes;
+          const billableMinutes = timeSummary.billable_minutes;
 
           return {
-            activeProjects,
-            completedTasksInPeriod,
-            overdueOpenTasks,
+            activeProjects: projectStats.active_projects,
+            completedProjects: projectStats.completed_projects,
+            delayedProjects: projectStats.delayed_projects,
+            milestoneCompletionRate:
+              milestoneStats.total_milestones > 0
+                ? round2(
+                    (milestoneStats.completed_milestones /
+                      milestoneStats.total_milestones) *
+                      100
+                  )
+                : 0,
+            projectBudgetTotal: round2(projectStats.project_budget_total),
+            projectDirectExpenseTotal: round2(
+              Number(projectExpenseAgg._sum?.amount ?? 0)
+            ),
+            completedTasksInPeriod: taskStats.completed_in_period,
+            overdueOpenTasks: taskStats.overdue_open,
             totalLoggedMinutes,
             billableMinutes,
             billablePercent:
               totalLoggedMinutes > 0
                 ? Math.round((billableMinutes / totalLoggedMinutes) * 1000) / 10
                 : 0,
-            topContributors,
+            topContributors: contributorRows.map((row) => ({
+              employeeId: row.employee_id,
+              fullName: row.full_name,
+              loggedMinutes: row.logged_minutes,
+              billableMinutes: row.billable_minutes,
+            })),
           };
         }
       )
@@ -302,14 +440,29 @@ export async function generateAgencyReport(
   // Finance
   const financePromise = visibility.finance
     ? Promise.all([
-        db.invoice.aggregate({
-          where: {
-            archivedAt: null,
-            status: { notIn: ["CANCELLED", "DRAFT"] },
-            invoiceDate: { gte: from, lte: to },
-          },
-          _sum: { totalAmount: true },
-        }),
+        db.$queryRaw<ReportInvoiceStatsRow[]>`
+          SELECT
+            COALESCE(
+              SUM("totalAmount") FILTER (
+                WHERE "status"::text NOT IN ('CANCELLED', 'DRAFT')
+                  AND "invoiceDate" >= ${from}
+                  AND "invoiceDate" <= ${to}
+              ),
+              0
+            )::double precision AS invoiced_total,
+            COALESCE(
+              SUM("balanceDue") FILTER (
+                WHERE "status"::text IN ('ISSUED', 'UNPAID', 'PARTIALLY_PAID', 'OVERDUE')
+              ),
+              0
+            )::double precision AS outstanding_receivables,
+            COALESCE(
+              SUM("balanceDue") FILTER (WHERE "status"::text = 'OVERDUE'),
+              0
+            )::double precision AS overdue_receivables
+          FROM "invoices"
+          WHERE "archivedAt" IS NULL
+        `,
         db.payment.aggregate({
           where: { paymentDate: { gte: from, lte: to } },
           _sum: { amount: true },
@@ -327,53 +480,34 @@ export async function generateAgencyReport(
               _sum: { netSalary: true },
             })
           : Promise.resolve({ _sum: { netSalary: null } }),
-        db.invoice.aggregate({
-          where: {
-            archivedAt: null,
-            status: { in: ["ISSUED", "UNPAID", "PARTIALLY_PAID", "OVERDUE"] },
-          },
-          _sum: { balanceDue: true },
-        }),
-        db.invoice.aggregate({
-          where: { archivedAt: null, status: "OVERDUE" },
-          _sum: { balanceDue: true },
-        }),
-      ]).then(
-        ([
-          invAgg,
-          payAgg,
-          expAgg,
-          salAgg,
-          outstandingAgg,
-          overdueAgg,
-        ]) => {
-          const invoicedTotal = round2(Number(invAgg._sum.totalAmount ?? 0));
-          const collectedTotal = round2(Number(payAgg._sum.amount ?? 0));
-          const operatingExpensesTotal = round2(
-            Number(expAgg._sum.amount ?? 0)
-          );
-          const payrollPaidTotal = visibility.salaries
-            ? round2(Number(salAgg._sum.netSalary ?? 0))
-            : 0;
-          const netCashSurplus = round2(
-            collectedTotal - operatingExpensesTotal - payrollPaidTotal
-          );
+      ]).then(([invStatsRows, payAgg, expAgg, salAgg]) => {
+        const invStats = invStatsRows[0] ?? {
+          invoiced_total: 0,
+          outstanding_receivables: 0,
+          overdue_receivables: 0,
+        };
+        const invoicedTotal = round2(invStats.invoiced_total);
+        const collectedTotal = round2(Number(payAgg._sum.amount ?? 0));
+        const operatingExpensesTotal = round2(
+          Number(expAgg._sum.amount ?? 0)
+        );
+        const payrollPaidTotal = visibility.salaries
+          ? round2(Number(salAgg._sum.netSalary ?? 0))
+          : 0;
+        const netCashSurplus = round2(
+          collectedTotal - operatingExpensesTotal - payrollPaidTotal
+        );
 
-          return {
-            invoicedTotal,
-            collectedTotal,
-            operatingExpensesTotal,
-            payrollPaidTotal,
-            netCashSurplus,
-            outstandingReceivables: round2(
-              Number(outstandingAgg._sum.balanceDue ?? 0)
-            ),
-            overdueReceivables: round2(
-              Number(overdueAgg._sum.balanceDue ?? 0)
-            ),
-          };
-        }
-      )
+        return {
+          invoicedTotal,
+          collectedTotal,
+          operatingExpensesTotal,
+          payrollPaidTotal,
+          netCashSurplus,
+          outstandingReceivables: round2(invStats.outstanding_receivables),
+          overdueReceivables: round2(invStats.overdue_receivables),
+        };
+      })
     : Promise.resolve(null);
 
   // Marketing
@@ -402,159 +536,65 @@ export async function generateAgencyReport(
             updatedAt: { gte: from, lte: to },
           },
         }),
-      ]).then(([activeCampaigns, metricAgg, creativesPublished]) => {
-        const clientAdSpend = round2(Number(metricAgg._sum.adSpend ?? 0));
-        const impressions = metricAgg._sum.impressions ?? 0;
-        const clicks = metricAgg._sum.clicks ?? 0;
-        const leadsGenerated = metricAgg._sum.leadsCount ?? 0;
-        const conversions = metricAgg._sum.conversions ?? 0;
-        const clientRevenueAttributed = round2(
-          Number(metricAgg._sum.revenueAttributed ?? 0)
-        );
-
-        return {
+        db.campaignMetric.groupBy({
+          by: ["dataSource"],
+          where: { reportingDate: { gte: from, lte: to } },
+          _count: { _all: true },
+        }),
+      ]).then(
+        ([
           activeCampaigns,
-          clientAdSpend,
-          impressions,
-          clicks,
-          leadsGenerated,
-          conversions,
-          avgCpl:
-            leadsGenerated > 0 ? round2(clientAdSpend / leadsGenerated) : null,
-          clientRevenueAttributed,
-          blendedRoas:
-            clientAdSpend > 0 && clientRevenueAttributed > 0
-              ? round2(clientRevenueAttributed / clientAdSpend)
-              : null,
+          metricAgg,
           creativesPublished,
-        };
-      })
+          metricSourceGrouped,
+        ]) => {
+          const clientAdSpend = round2(Number(metricAgg._sum.adSpend ?? 0));
+          const impressions = metricAgg._sum.impressions ?? 0;
+          const clicks = metricAgg._sum.clicks ?? 0;
+          const leadsGenerated = metricAgg._sum.leadsCount ?? 0;
+          const conversions = metricAgg._sum.conversions ?? 0;
+          const clientRevenueAttributed = round2(
+            Number(metricAgg._sum.revenueAttributed ?? 0)
+          );
+
+          let manualMetricsCount = 0;
+          let verifiedMetricsCount = 0;
+          for (const grp of metricSourceGrouped) {
+            if (grp.dataSource === "PLATFORM_INTEGRATION") {
+              verifiedMetricsCount += grp._count._all;
+            } else {
+              manualMetricsCount += grp._count._all;
+            }
+          }
+
+          return {
+            activeCampaigns,
+            clientAdSpend,
+            impressions,
+            clicks,
+            leadsGenerated,
+            conversions,
+            avgCpl:
+              leadsGenerated > 0 ? round2(clientAdSpend / leadsGenerated) : null,
+            clientRevenueAttributed,
+            blendedRoas:
+              clientAdSpend > 0 && clientRevenueAttributed > 0
+                ? round2(clientRevenueAttributed / clientAdSpend)
+                : null,
+            creativesPublished,
+            manualMetricsCount,
+            verifiedMetricsCount,
+          };
+        }
+      )
     : Promise.resolve(null);
 
-  const [crmBase, deliveryBase, finance, marketingBase] = await Promise.all([
+  const [crm, delivery, finance, marketing] = await Promise.all([
     crmPromise,
     deliveryPromise,
     financePromise,
     marketingPromise,
   ]);
-
-  const now = new Date();
-  const [
-    newClientsInPeriod,
-    totalNonArchivedClients,
-    clientServicesRaw,
-    completedProjects,
-    delayedProjects,
-    totalMilestones,
-    completedMilestones,
-    projectBudgetAgg,
-    projectExpenseAgg,
-    metricSourceGrouped,
-  ] = await Promise.all([
-    crmBase
-      ? db.client.count({
-          where: { archivedAt: null, createdAt: { gte: from, lte: to } },
-        })
-      : Promise.resolve(0),
-    crmBase
-      ? db.client.count({ where: { archivedAt: null } })
-      : Promise.resolve(0),
-    crmBase
-      ? db.clientService.findMany({
-          where: { status: "ACTIVE", client: { archivedAt: null } },
-          select: { service: { select: { name: true } } },
-        })
-      : Promise.resolve([]),
-    deliveryBase
-      ? db.project.count({ where: { archivedAt: null, status: "COMPLETED" } })
-      : Promise.resolve(0),
-    deliveryBase
-      ? db.project.count({
-          where: {
-            archivedAt: null,
-            status: { notIn: ["COMPLETED", "CANCELLED"] },
-            dueDate: { lt: now },
-          },
-        })
-      : Promise.resolve(0),
-    deliveryBase
-      ? db.projectMilestone.count({ where: { project: { archivedAt: null } } })
-      : Promise.resolve(0),
-    deliveryBase
-      ? db.projectMilestone.count({
-          where: { project: { archivedAt: null }, status: "COMPLETED" },
-        })
-      : Promise.resolve(0),
-    deliveryBase
-      ? db.project.aggregate({
-          where: { archivedAt: null, status: { not: "CANCELLED" } },
-          _sum: { budget: true },
-        })
-      : Promise.resolve({ _sum: { budget: null } }),
-    deliveryBase
-      ? db.expense.aggregate({
-          where: { projectId: { not: null } },
-          _sum: { amount: true },
-        })
-      : Promise.resolve({ _sum: { amount: null } }),
-    marketingBase
-      ? db.campaignMetric.groupBy({
-          by: ["dataSource"],
-          where: { reportingDate: { gte: from, lte: to } },
-          _count: { _all: true },
-        })
-      : Promise.resolve([]),
-  ]);
-
-  const serviceCountMap = new Map<string, number>();
-  for (const row of clientServicesRaw) {
-    const svcName = row.service?.name ?? "Custom Service";
-    serviceCountMap.set(svcName, (serviceCountMap.get(svcName) ?? 0) + 1);
-  }
-
-  const crm = crmBase
-    ? {
-        ...crmBase,
-        newClientsInPeriod,
-        clientRetentionRate:
-          totalNonArchivedClients > 0
-            ? round2((crmBase.activeClients / totalNonArchivedClients) * 100)
-            : 100,
-        clientsByService: Array.from(serviceCountMap.entries())
-          .map(([serviceName, count]) => ({ serviceName, count }))
-          .sort((a, b) => b.count - a.count)
-          .slice(0, 8),
-      }
-    : null;
-
-  const delivery = deliveryBase
-    ? {
-        ...deliveryBase,
-        completedProjects,
-        delayedProjects,
-        milestoneCompletionRate:
-          totalMilestones > 0
-            ? round2((completedMilestones / totalMilestones) * 100)
-            : 0,
-        projectBudgetTotal: round2(Number(projectBudgetAgg._sum?.budget ?? 0)),
-        projectDirectExpenseTotal: round2(Number(projectExpenseAgg._sum?.amount ?? 0)),
-      }
-    : null;
-
-  let manualMetricsCount = 0;
-  let verifiedMetricsCount = 0;
-  for (const grp of metricSourceGrouped) {
-    if (grp.dataSource === "PLATFORM_INTEGRATION") verifiedMetricsCount += grp._count._all;
-    else manualMetricsCount += grp._count._all;
-  }
-
-  const marketing = marketingBase
-    ? {
-        ...marketingBase,
-        manualMetricsCount,
-        verifiedMetricsCount,
-      }
-    : null;
 
   return {
     range,

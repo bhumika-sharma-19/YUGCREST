@@ -178,15 +178,15 @@ export async function listClients(
   const where = buildClientsWhere(query);
   const countsWhere = buildClientsWhere(query, { omitStatus: true });
 
-  const [rows, total, groupedCounts] = await Promise.all([
+  const [rows, groupedCounts] = await Promise.all([
     db.client.findMany({
+      relationLoadStrategy: "join",
       where,
       skip,
       take: pageSize,
       orderBy: [{ startDate: "desc" }, { createdAt: "desc" }],
       select: CLIENT_SELECT,
     }),
-    db.client.count({ where }),
     db.client.groupBy({
       by: ["status"],
       where: countsWhere,
@@ -198,9 +198,15 @@ export async function listClients(
     CLIENT_STATUS_VALUES.map((status) => [status, 0])
   ) as Record<ClientStatusValue, number>;
 
+  let totalUnfilteredByStatus = 0;
   for (const entry of groupedCounts) {
     statusCounts[entry.status] = entry._count._all;
+    totalUnfilteredByStatus += entry._count._all;
   }
+
+  const total = query.status
+    ? (statusCounts[query.status] ?? 0)
+    : totalUnfilteredByStatus;
 
   return {
     items: rows.map(serializeClient),

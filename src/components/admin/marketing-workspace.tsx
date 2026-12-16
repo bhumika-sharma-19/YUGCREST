@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -14,8 +15,13 @@ import {
   RotateCcw,
   Search,
 } from "lucide-react";
-import { CampaignFormModal } from "@/components/admin/campaign-form-modal";
 import { CreativesPipeline } from "@/components/admin/creatives-pipeline";
+
+const CampaignFormModal = dynamic(() =>
+  import("@/components/admin/campaign-form-modal").then(
+    (m) => m.CampaignFormModal
+  )
+);
 import { Button } from "@/components/ui/button";
 import { formatINR, formatShortDate } from "@/lib/format";
 import type {

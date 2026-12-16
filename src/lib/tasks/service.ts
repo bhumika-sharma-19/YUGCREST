@@ -325,6 +325,7 @@ export async function listTasks(
 
   const [rows, groupedCounts, overdueCount] = await Promise.all([
     db.task.findMany({
+      relationLoadStrategy: "join",
       where,
       orderBy: [{ dueDate: "asc" }, { createdAt: "desc" }],
       take: 200,

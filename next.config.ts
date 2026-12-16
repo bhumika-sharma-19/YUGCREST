@@ -6,8 +6,12 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   // Use worker threads directly because childProcesses loopback TCP sockets fail with EACCES on Windows
   // and 'workerThreads' falls back to 'childProcesses' on Node >= 24.13.1.
+  images: {
+    formats: ["image/avif", "image/webp"],
+  },
   experimental: {
     turbopackPluginRuntimeStrategy: "forceWorkerThreads",
+    optimizePackageImports: ["lucide-react"],
   },
   turbopack: {
     rules: {

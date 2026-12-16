@@ -16,8 +16,6 @@ export default auth.middleware({
     "/api/enquiries",
     "/api/health",
     "/api/cron/automations",
-    "/api/ai/models",
-    "/api/ai/chat",
   ],
 });
 

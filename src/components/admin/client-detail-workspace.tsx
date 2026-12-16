@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -23,9 +24,14 @@ import {
   Save,
   UserPlus,
 } from "lucide-react";
-import { ClientAssignServiceModal } from "@/components/admin/client-assign-service-modal";
 import { ClientOnboardingPanel } from "@/components/admin/client-onboarding-panel";
 import { MeetingsPanel } from "@/components/admin/meetings-panel";
+
+const ClientAssignServiceModal = dynamic(() =>
+  import("@/components/admin/client-assign-service-modal").then(
+    (m) => m.ClientAssignServiceModal
+  )
+);
 import { Button } from "@/components/ui/button";
 import {
   CLIENT_SERVICE_STATUS_VALUES,

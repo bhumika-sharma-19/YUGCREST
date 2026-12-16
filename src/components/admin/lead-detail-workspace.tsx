@@ -7,32 +7,22 @@ import {
   AlertCircle,
   Archive,
   ArrowLeft,
-  ArrowRightLeft,
   Building2,
-  CalendarClock,
   CheckCircle2,
-  Clock,
-  Mail,
-  MessageSquare,
-  PhoneCall,
   RotateCcw,
   Save,
-  Sparkles,
   X,
 } from "lucide-react";
 import { MeetingsPanel } from "@/components/admin/meetings-panel";
 import { Button } from "@/components/ui/button";
 import { formatINR, formatShortDate } from "@/lib/format";
 import {
-  LEAD_ACTIVITY_TYPE_VALUES,
   LEAD_STATUS_META,
   LEAD_STATUS_VALUES,
   PREFERRED_CONTACT_METHOD_VALUES,
-  type LeadActivityTypeInput,
   type LeadStatusValue,
 } from "@/lib/leads/schema";
 import type {
-  LeadActivityRecord,
   LeadCatalogData,
   LeadDetailRecord,
   LeadRecord,
@@ -51,35 +41,6 @@ const INPUT_CLASS =
 
 function formatDateInput(iso: string | null): string {
   return iso ? iso.slice(0, 10) : "";
-}
-
-function formatDateTimeDisplay(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  return new Intl.DateTimeFormat("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
-}
-
-function ActivityIcon({ type }: { type: LeadActivityRecord["type"] }) {
-  switch (type) {
-    case "CALL":
-      return <PhoneCall className="h-3.5 w-3.5 text-emerald-600" />;
-    case "EMAIL":
-      return <Mail className="h-3.5 w-3.5 text-sky-600" />;
-    case "MEETING":
-      return <CalendarClock className="h-3.5 w-3.5 text-amber-600" />;
-    case "STATUS_CHANGE":
-      return <ArrowRightLeft className="h-3.5 w-3.5 text-indigo-600" />;
-    case "SYSTEM":
-      return <Sparkles className="h-3.5 w-3.5 text-slate-500" />;
-    default:
-      return <MessageSquare className="h-3.5 w-3.5 text-violet-600" />;
-  }
 }
 
 export function LeadDetailWorkspace({
@@ -129,22 +90,8 @@ export function LeadDetailWorkspace({
   );
   const [notes, setNotes] = useState(initialLead.notes ?? "");
 
-  // Activity form state
-  const [activityType, setActivityType] =
-    useState<LeadActivityTypeInput>("NOTE");
-  const [activitySubject, setActivitySubject] = useState("");
-  const [activityDescription, setActivityDescription] = useState("");
-  const [scheduledAt, setScheduledAt] = useState("");
-  const [nextFollowUpDate, setNextFollowUpDate] = useState("");
-  const [markCompleted, setMarkCompleted] = useState(true);
-  const [moveToMeetingScheduled, setMoveToMeetingScheduled] = useState(false);
-
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingStage, setSavingStage] = useState(false);
-  const [savingActivity, setSavingActivity] = useState(false);
-  const [togglingActivityId, setTogglingActivityId] = useState<string | null>(
-    null
-  );
   const [lostPrompt, setLostPrompt] = useState<{ reason: string } | null>(null);
   const [convertPrompt, setConvertPrompt] = useState<{
     companyName: string;
@@ -300,97 +247,6 @@ export function LeadDetailWorkspace({
       { action: "update", status: "LOST", lostReason: reason },
       "Lead marked as Lost."
     );
-  }
-
-  async function handleAddActivity(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSavingActivity(true);
-    setFeedback(null);
-
-    try {
-      const response = await fetch(`/api/admin/leads/${lead.id}/activities`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: activityType,
-          subject: activitySubject,
-          description: activityDescription || undefined,
-          scheduledAt: scheduledAt || undefined,
-          nextFollowUpDate: nextFollowUpDate || undefined,
-          markCompleted,
-          moveToMeetingScheduled:
-            activityType === "MEETING" ? moveToMeetingScheduled : false,
-        }),
-      });
-
-      const payload = (await response.json()) as {
-        ok: boolean;
-        error?: string;
-      };
-
-      if (!response.ok || !payload.ok) {
-        setFeedback({
-          type: "error",
-          text: payload.error ?? "Unable to log activity.",
-        });
-        return;
-      }
-
-      setActivitySubject("");
-      setActivityDescription("");
-      setScheduledAt("");
-      setNextFollowUpDate("");
-      setMoveToMeetingScheduled(false);
-      await refreshDetail();
-      setFeedback({ type: "success", text: "Activity added to timeline." });
-      router.refresh();
-    } catch {
-      setFeedback({
-        type: "error",
-        text: "Network error while logging activity.",
-      });
-    } finally {
-      setSavingActivity(false);
-    }
-  }
-
-  async function handleToggleActivity(activity: LeadActivityRecord) {
-    setTogglingActivityId(activity.id);
-    setFeedback(null);
-
-    try {
-      const action = activity.completedAt ? "reopen" : "complete";
-      const response = await fetch(
-        `/api/admin/leads/${lead.id}/activities/${activity.id}`,
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action }),
-        }
-      );
-
-      const payload = (await response.json()) as {
-        ok: boolean;
-        error?: string;
-      };
-
-      if (!response.ok || !payload.ok) {
-        setFeedback({
-          type: "error",
-          text: payload.error ?? "Unable to update activity.",
-        });
-        return;
-      }
-
-      await refreshDetail();
-    } catch {
-      setFeedback({
-        type: "error",
-        text: "Network error while updating activity.",
-      });
-    } finally {
-      setTogglingActivityId(null);
-    }
   }
 
   async function handleConfirmConvert(event: FormEvent<HTMLFormElement>) {
@@ -854,7 +710,10 @@ export function LeadDetailWorkspace({
               </div>
             </fieldset>
           </form>
+        </div>
 
+        {/* Right: Meetings & Linked Proposals */}
+        <div className="space-y-6 lg:col-span-6">
           <MeetingsPanel
             initialMeetings={lead.meetings}
             leadId={lead.id}
@@ -862,7 +721,10 @@ export function LeadDetailWorkspace({
             employees={catalogs.employees}
             defaultOrganizerId={lead.assignedToId}
             canManage={canUpdate}
-            onMeetingChanged={() => router.refresh()}
+            onMeetingChanged={() => {
+              void refreshDetail();
+              router.refresh();
+            }}
           />
 
           {lead.proposals.length > 0 ? (
@@ -894,218 +756,6 @@ export function LeadDetailWorkspace({
               </div>
             </div>
           ) : null}
-        </div>
-
-        {/* Right: Log Activity & Activity Timeline */}
-        <div className="space-y-6 lg:col-span-6">
-          {canUpdate ? (
-            <form
-              onSubmit={handleAddActivity}
-              className="rounded-2xl border border-border bg-card p-6 space-y-4"
-            >
-              <div>
-                <h2 className="text-base font-semibold text-foreground">
-                  Log Activity or Schedule Meeting
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                  Keep a chronological record of calls, emails, notes, and
-                  scheduled meetings.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                {LEAD_ACTIVITY_TYPE_VALUES.map((type) => (
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() => {
-                      setActivityType(type);
-                      setMarkCompleted(type !== "MEETING");
-                    }}
-                    className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
-                      activityType === type
-                        ? "border-indigo-500 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300"
-                        : "border-border bg-background text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {type}
-                  </button>
-                ))}
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-foreground">
-                  Subject *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={activitySubject}
-                  onChange={(e) => setActivitySubject(e.target.value)}
-                  placeholder={
-                    activityType === "MEETING"
-                      ? "e.g. Discovery call with founder"
-                      : "e.g. Sent introductory deck & pricing overview"
-                  }
-                  className={INPUT_CLASS}
-                />
-              </div>
-
-              <div>
-                <label className="mb-1 block text-xs font-medium text-foreground">
-                  Summary / Discussion Notes
-                </label>
-                <textarea
-                  rows={2}
-                  value={activityDescription}
-                  onChange={(e) => setActivityDescription(e.target.value)}
-                  placeholder="Key takeaways, objections, or next steps..."
-                  className={INPUT_CLASS}
-                />
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-foreground">
-                    Scheduled Date &amp; Time{" "}
-                    {activityType === "MEETING" ? "(Meeting)" : "(Optional)"}
-                  </label>
-                  <input
-                    type="datetime-local"
-                    value={scheduledAt}
-                    onChange={(e) => setScheduledAt(e.target.value)}
-                    className={INPUT_CLASS}
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-foreground">
-                    Update Next Follow-Up Date
-                  </label>
-                  <input
-                    type="date"
-                    value={nextFollowUpDate}
-                    onChange={(e) => setNextFollowUpDate(e.target.value)}
-                    className={INPUT_CLASS}
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <div className="flex flex-col gap-1.5">
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                    <input
-                      type="checkbox"
-                      checked={markCompleted}
-                      onChange={(e) => setMarkCompleted(e.target.checked)}
-                      className="rounded border-input"
-                    />
-                    <span>Mark activity completed immediately</span>
-                  </label>
-
-                  {activityType === "MEETING" &&
-                  lead.status !== "MEETING_SCHEDULED" &&
-                  lead.status !== "WON" &&
-                  lead.status !== "LOST" ? (
-                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-indigo-700 dark:text-indigo-300">
-                      <input
-                        type="checkbox"
-                        checked={moveToMeetingScheduled}
-                        onChange={(e) =>
-                          setMoveToMeetingScheduled(e.target.checked)
-                        }
-                        className="rounded border-input"
-                      />
-                      <span>Move pipeline stage to Meeting Scheduled</span>
-                    </label>
-                  ) : null}
-                </div>
-
-                <Button type="submit" size="sm" disabled={savingActivity}>
-                  {savingActivity ? "Logging..." : "Add to Timeline"}
-                </Button>
-              </div>
-            </form>
-          ) : null}
-
-          {/* Activity Timeline */}
-          <div className="rounded-2xl border border-border bg-card p-6">
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <h2 className="text-base font-semibold text-foreground">
-                Activity Timeline ({lead.activities.length})
-              </h2>
-            </div>
-
-            {lead.activities.length > 0 ? (
-              <div className="mt-4 space-y-4">
-                {lead.activities.map((activity) => (
-                  <div
-                    key={activity.id}
-                    className="flex gap-3 rounded-xl border border-border/80 bg-background/60 p-3.5"
-                  >
-                    <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-border bg-card">
-                      <ActivityIcon type={activity.type} />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-sm font-medium text-foreground">
-                          {activity.subject}
-                        </p>
-                        <span className="rounded bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                          {activity.type.replaceAll("_", " ")}
-                        </span>
-                      </div>
-
-                      {activity.description ? (
-                        <p className="mt-1 whitespace-pre-line text-xs text-muted-foreground">
-                          {activity.description}
-                        </p>
-                      ) : null}
-
-                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                        <div className="flex flex-wrap items-center gap-3">
-                          <span>
-                            {activity.createdByUserName ?? "System"} ·{" "}
-                            {formatDateTimeDisplay(activity.createdAt)}
-                          </span>
-                          {activity.scheduledAt ? (
-                            <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-300">
-                              <Clock className="h-3 w-3" />
-                              Scheduled:{" "}
-                              {formatDateTimeDisplay(activity.scheduledAt)}
-                            </span>
-                          ) : null}
-                        </div>
-
-                        {canUpdate &&
-                        (activity.scheduledAt ||
-                          activity.type === "MEETING") ? (
-                          <button
-                            type="button"
-                            disabled={togglingActivityId === activity.id}
-                            onClick={() => void handleToggleActivity(activity)}
-                            className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
-                              activity.completedAt
-                                ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                                : "border-border bg-card text-foreground hover:bg-muted"
-                            }`}
-                          >
-                            {activity.completedAt
-                              ? "Completed (Reopen)"
-                              : "Mark Done"}
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="mt-4 text-xs text-muted-foreground">
-                No activities logged yet.
-              </p>
-            )}
-          </div>
         </div>
       </div>
 

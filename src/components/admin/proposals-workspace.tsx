@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -11,7 +12,12 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { ProposalBuilderModal } from "@/components/admin/proposal-builder-modal";
+
+const ProposalBuilderModal = dynamic(() =>
+  import("@/components/admin/proposal-builder-modal").then(
+    (m) => m.ProposalBuilderModal
+  )
+);
 import { Button } from "@/components/ui/button";
 import { formatINR, formatShortDate } from "@/lib/format";
 import {

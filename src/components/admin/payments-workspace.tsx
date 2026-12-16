@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -12,7 +13,12 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { RecordPaymentModal } from "@/components/admin/record-payment-modal";
+
+const RecordPaymentModal = dynamic(() =>
+  import("@/components/admin/record-payment-modal").then(
+    (m) => m.RecordPaymentModal
+  )
+);
 import { Button } from "@/components/ui/button";
 import { formatINR, formatShortDate } from "@/lib/format";
 import { INVOICE_STATUS_META } from "@/lib/invoices/schema";

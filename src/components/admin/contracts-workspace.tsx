@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -12,7 +13,12 @@ import {
   RotateCcw,
   Search,
 } from "lucide-react";
-import { ContractCreateModal } from "@/components/admin/contract-create-modal";
+
+const ContractCreateModal = dynamic(() =>
+  import("@/components/admin/contract-create-modal").then(
+    (m) => m.ContractCreateModal
+  )
+);
 import { Button } from "@/components/ui/button";
 import {
   CONTRACT_STATUS_META,

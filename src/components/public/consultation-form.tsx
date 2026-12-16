@@ -8,13 +8,11 @@ import {
   Send,
 } from "lucide-react";
 import {
-  createEnquirySchema,
   ENQUIRY_BUDGET_OPTIONS,
   ENQUIRY_SERVICE_OPTIONS,
   resolveServiceLabelFromKey,
-} from "@/lib/enquiries/schema";
+} from "@/lib/enquiries/options";
 import { cn } from "@/lib/utils";
-import { parseInput } from "@/lib/validation";
 
 interface FormValues {
   fullName: string;
@@ -68,6 +66,11 @@ export function ConsultationForm() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
+
+    const [{ createEnquirySchema }, { parseInput }] = await Promise.all([
+      import("@/lib/enquiries/schema"),
+      import("@/lib/validation"),
+    ]);
 
     const parsed = parseInput(createEnquirySchema, {
       ...values,

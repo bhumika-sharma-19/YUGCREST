@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -16,8 +17,15 @@ import {
   Table2,
   X,
 } from "lucide-react";
-import { LeadCreateModal } from "@/components/admin/lead-create-modal";
-import { LeadsPipelineBoard } from "@/components/admin/leads-pipeline-board";
+
+const LeadCreateModal = dynamic(() =>
+  import("@/components/admin/lead-create-modal").then((m) => m.LeadCreateModal)
+);
+const LeadsPipelineBoard = dynamic(() =>
+  import("@/components/admin/leads-pipeline-board").then(
+    (m) => m.LeadsPipelineBoard
+  )
+);
 import { Button } from "@/components/ui/button";
 import { formatINR, formatShortDate } from "@/lib/format";
 import {
@@ -77,6 +85,19 @@ export function LeadsWorkspace({
     reason: string;
   } | null>(null);
 
+  const fetchAbortRef = useRef<AbortController | null>(null);
+  const lastFetchedSearchRef = useRef("");
+
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (trimmed === lastFetchedSearchRef.current) return;
+    const timer = setTimeout(() => {
+      void fetchLeads({ search });
+    }, 300);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
   async function fetchLeads(overrides?: {
     search?: string;
     status?: string;
@@ -86,10 +107,15 @@ export function LeadsWorkspace({
     dateTo?: string;
     includeArchived?: boolean;
   }) {
+    fetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+
     setLoading(true);
     setFeedback(null);
 
     const qSearch = overrides?.search ?? search;
+    lastFetchedSearchRef.current = qSearch.trim();
     const qStatus = overrides?.status ?? statusFilter;
     const qSource = overrides?.source ?? sourceFilter;
     const qAssignee = overrides?.assignedToId ?? assigneeFilter;
@@ -109,7 +135,9 @@ export function LeadsWorkspace({
     if (qArchived) params.set("includeArchived", "true");
 
     try {
-      const response = await fetch(`/api/admin/leads?${params.toString()}`);
+      const response = await fetch(`/api/admin/leads?${params.toString()}`, {
+        signal: controller.signal,
+      });
       const payload = (await response.json()) as {
         ok: boolean;
         error?: string;
@@ -128,13 +156,16 @@ export function LeadsWorkspace({
       if (payload.stageCounts) {
         setStageCounts(payload.stageCounts);
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       setFeedback({
         type: "error",
         text: "Network error while loading leads.",
       });
     } finally {
-      setLoading(false);
+      if (fetchAbortRef.current === controller) {
+        setLoading(false);
+      }
     }
   }
 

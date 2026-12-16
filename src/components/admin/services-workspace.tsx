@@ -71,6 +71,7 @@ export function ServicesWorkspace({
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formModal, setFormModal] = useState<ServiceFormState | null>(null);
+  const [modalError, setModalError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -126,6 +127,7 @@ export function ServicesWorkspace({
   }
 
   function openCreateModal() {
+    setModalError(null);
     setFormModal({
       mode: "create",
       name: "",
@@ -141,6 +143,7 @@ export function ServicesWorkspace({
   }
 
   function openEditModal(svc: ServiceRecord) {
+    setModalError(null);
     setFormModal({
       mode: "edit",
       id: svc.id,
@@ -160,6 +163,7 @@ export function ServicesWorkspace({
     event.preventDefault();
     if (!formModal) return;
     setSaving(true);
+    setModalError(null);
     setFeedback(null);
 
     try {
@@ -179,9 +183,9 @@ export function ServicesWorkspace({
           category: formModal.category,
           billingType: formModal.billingType,
           basePrice: formModal.basePrice === "" ? null : formModal.basePrice,
-          durationLabel: formModal.durationLabel.trim() || null,
+          durationLabel: formModal.durationLabel.trim() || (isCreate ? undefined : null),
           status: formModal.status,
-          description: formModal.description || null,
+          description: formModal.description.trim() || (isCreate ? undefined : null),
           deliverables: formModal.deliverablesText,
         }),
       });
@@ -192,14 +196,12 @@ export function ServicesWorkspace({
       };
 
       if (!response.ok || !payload.ok) {
-        setFeedback({
-          type: "error",
-          text: payload.error ?? "Unable to save service.",
-        });
+        setModalError(payload.error ?? "Unable to save service.");
         return;
       }
 
       setFormModal(null);
+      setModalError(null);
       await fetchServices();
       setFeedback({
         type: "success",
@@ -207,10 +209,7 @@ export function ServicesWorkspace({
       });
       router.refresh();
     } catch {
-      setFeedback({
-        type: "error",
-        text: "Network error while saving service.",
-      });
+      setModalError("Network error while saving service.");
     } finally {
       setSaving(false);
     }
@@ -554,12 +553,22 @@ export function ServicesWorkspace({
               </div>
               <button
                 type="button"
-                onClick={() => setFormModal(null)}
+                onClick={() => {
+                  setFormModal(null);
+                  setModalError(null);
+                }}
                 className="rounded-lg p-1 text-muted-foreground hover:bg-muted"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
+
+            {modalError ? (
+              <div className="mt-4 flex items-center gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{modalError}</span>
+              </div>
+            ) : null}
 
             <form onSubmit={handleFormSubmit} className="mt-4 space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">

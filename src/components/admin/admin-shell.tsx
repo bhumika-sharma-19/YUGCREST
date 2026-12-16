@@ -35,7 +35,6 @@ import {
 } from "lucide-react";
 import { BrandWordmark } from "@/components/public/brand-mark";
 import type { AdminIconName, AdminNavItem } from "@/lib/admin-navigation";
-import { authClient } from "@/lib/auth/client";
 import { formatShortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -286,6 +285,7 @@ export function AdminShell({
   async function handleSignOut() {
     setIsSigningOut(true);
     try {
+      const { authClient } = await import("@/lib/auth/client");
       await authClient.signOut();
       router.replace("/login");
       router.refresh();

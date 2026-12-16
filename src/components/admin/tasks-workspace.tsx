@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -16,9 +17,14 @@ import {
   Search,
   Table2,
 } from "lucide-react";
-import { TaskCreateModal } from "@/components/admin/task-create-modal";
-import { TaskDetailModal } from "@/components/admin/task-detail-modal";
 import { TasksBoard } from "@/components/admin/tasks-board";
+
+const TaskCreateModal = dynamic(() =>
+  import("@/components/admin/task-create-modal").then((m) => m.TaskCreateModal)
+);
+const TaskDetailModal = dynamic(() =>
+  import("@/components/admin/task-detail-modal").then((m) => m.TaskDetailModal)
+);
 import { Button } from "@/components/ui/button";
 import { formatShortDate } from "@/lib/format";
 import {
@@ -82,6 +88,19 @@ export function TasksWorkspace({
     text: string;
   } | null>(null);
 
+  const fetchAbortRef = useRef<AbortController | null>(null);
+  const lastFetchedSearchRef = useRef("");
+
+  useEffect(() => {
+    const trimmed = search.trim();
+    if (trimmed === lastFetchedSearchRef.current) return;
+    const timer = setTimeout(() => {
+      void fetchTasks({ search });
+    }, 300);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
   async function fetchTasks(overrides?: {
     search?: string;
     status?: string;
@@ -92,10 +111,15 @@ export function TasksWorkspace({
     overdueOnly?: boolean;
     includeArchived?: boolean;
   }) {
+    fetchAbortRef.current?.abort();
+    const controller = new AbortController();
+    fetchAbortRef.current = controller;
+
     setLoading(true);
     setFeedback(null);
 
     const qSearch = overrides?.search ?? search;
+    lastFetchedSearchRef.current = qSearch.trim();
     const qStatus = overrides?.status ?? statusFilter;
     const qPriority = overrides?.priority ?? priorityFilter;
     const qProject = overrides?.projectId ?? projectFilter;
@@ -115,7 +139,9 @@ export function TasksWorkspace({
     if (qArchived) params.set("includeArchived", "true");
 
     try {
-      const response = await fetch(`/api/admin/tasks?${params.toString()}`);
+      const response = await fetch(`/api/admin/tasks?${params.toString()}`, {
+        signal: controller.signal,
+      });
       const payload = (await response.json()) as {
         ok: boolean;
         error?: string;
@@ -134,13 +160,16 @@ export function TasksWorkspace({
       if (payload.overdueCount !== undefined) {
         setOverdueCount(payload.overdueCount);
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       setFeedback({
         type: "error",
         text: "Network error while loading tasks.",
       });
     } finally {
-      setLoading(false);
+      if (fetchAbortRef.current === controller) {
+        setLoading(false);
+      }
     }
   }
 

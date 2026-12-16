@@ -3,10 +3,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { DashboardOverview } from "@/components/admin/dashboard-overview";
 import { requirePermission } from "@/lib/auth/rbac";
-import {
-  getDashboardOverview,
-  getExtendedDashboardSignals,
-} from "@/lib/dashboard/service";
+import { getDashboardPageData } from "@/lib/dashboard/service";
 
 export const metadata: Metadata = {
   title: "Admin Dashboard | YUGCREST",
@@ -17,10 +14,7 @@ export const metadata: Metadata = {
 async function AdminDashboardContent() {
   await connection();
   const session = await requirePermission("dashboard.read");
-  const [data, signals] = await Promise.all([
-    getDashboardOverview(session),
-    getExtendedDashboardSignals(session),
-  ]);
+  const { data, signals } = await getDashboardPageData(session);
 
   return (
     <DashboardOverview

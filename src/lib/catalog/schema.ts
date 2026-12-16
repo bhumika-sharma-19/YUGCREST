@@ -180,14 +180,14 @@ export const servicesQuerySchema = z.object({
 
 export const createServiceSchema = z.object({
   name: nonEmptyString("Service name", 140),
-  slug: optionalTrimmedString(160),
-  description: optionalTrimmedString(2000),
+  slug: nullableTrimmedString(160),
+  description: nullableTrimmedString(2000),
   category: z.enum(SERVICE_CATEGORY_VALUES),
   deliverables: deliverablesSchema,
   workflowConfig: serviceWorkflowTemplateSchema,
   billingType: z.enum(CATALOG_BILLING_TYPE_VALUES),
   basePrice: optionalPriceSchema,
-  durationLabel: optionalTrimmedString(80),
+  durationLabel: nullableTrimmedString(80),
   status: z.enum(["ACTIVE", "INACTIVE"]).default("ACTIVE"),
 });
 
@@ -219,11 +219,11 @@ export const packagesQuerySchema = z.object({
 export const createPackageSchema = z.object({
   serviceId: nonEmptyString("Service", 64),
   name: nonEmptyString("Package name", 140),
-  slug: optionalTrimmedString(160),
-  description: optionalTrimmedString(2000),
+  slug: nullableTrimmedString(160),
+  description: nullableTrimmedString(2000),
   price: requiredPriceSchema,
   durationMonths: optionalDurationMonthsSchema,
-  durationLabel: optionalTrimmedString(80),
+  durationLabel: nullableTrimmedString(80),
   deliverables: deliverablesSchema,
   billingFrequency: z.enum(CATALOG_BILLING_FREQUENCY_VALUES),
   status: z.enum(["ACTIVE", "INACTIVE"]).default("ACTIVE"),

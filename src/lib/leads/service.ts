@@ -262,15 +262,15 @@ export async function listLeads(
   const where = buildLeadsWhere(query);
   const countsWhere = buildLeadsWhere(query, { omitStatus: true });
 
-  const [rows, total, groupedCounts] = await Promise.all([
+  const [rows, groupedCounts] = await Promise.all([
     db.lead.findMany({
+      relationLoadStrategy: "join",
       where,
       skip,
       take: pageSize,
       orderBy: [{ enquiryDate: "desc" }, { createdAt: "desc" }],
       select: LEAD_SELECT,
     }),
-    db.lead.count({ where }),
     db.lead.groupBy({
       by: ["status"],
       where: countsWhere,
@@ -282,9 +282,15 @@ export async function listLeads(
     LEAD_STATUS_VALUES.map((status) => [status, 0])
   ) as Record<LeadStatusValue, number>;
 
+  let totalUnfilteredByStatus = 0;
   for (const entry of groupedCounts) {
     stageCounts[entry.status] = entry._count._all;
+    totalUnfilteredByStatus += entry._count._all;
   }
+
+  const total = query.status
+    ? (stageCounts[query.status] ?? 0)
+    : totalUnfilteredByStatus;
 
   return {
     items: rows.map(serializeLead),

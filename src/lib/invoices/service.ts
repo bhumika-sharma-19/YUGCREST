@@ -5,7 +5,6 @@ import { INTERACTIVE_TX_OPTIONS } from "@/lib/clients/lead-conversion";
 import { db } from "@/lib/db";
 import { round2 } from "@/lib/format";
 import {
-  INVOICE_STATUS_VALUES,
   type CreateInvoiceInput,
   type IncomeTypeValue,
   type InvoiceItemInput,
@@ -275,55 +274,67 @@ export async function listInvoices(
     ];
   }
 
-  const [rows, groupedCounts, activeTotals, overdueAgg] = await Promise.all([
+  const includeArchived = Boolean(query.includeArchived);
+
+  interface InvoiceSummaryStatsRow {
+    draft_count: number;
+    issued_count: number;
+    unpaid_count: number;
+    partially_paid_count: number;
+    paid_count: number;
+    overdue_count: number;
+    cancelled_count: number;
+    total_billed: number;
+    total_collected: number;
+    total_outstanding: number;
+    overdue_balance: number;
+  }
+
+  const [rows, summaryStatsRows] = await Promise.all([
     db.invoice.findMany({
+      relationLoadStrategy: "join",
       where,
       orderBy: [{ invoiceDate: "desc" }, { createdAt: "desc" }],
       take: 150,
       select: INVOICE_SUMMARY_SELECT,
     }),
-    db.invoice.groupBy({
-      by: ["status"],
-      where: archivedFilter,
-      _count: { _all: true },
-    }),
-    db.invoice.aggregate({
-      where: {
-        archivedAt: null,
-        status: { notIn: ["CANCELLED", "DRAFT"] },
-      },
-      _sum: {
-        totalAmount: true,
-        amountPaid: true,
-        balanceDue: true,
-      },
-    }),
-    db.invoice.aggregate({
-      where: {
-        archivedAt: null,
-        status: "OVERDUE",
-      },
-      _sum: { balanceDue: true },
-    }),
+    db.$queryRaw<InvoiceSummaryStatsRow[]>`
+      SELECT
+        COUNT(*) FILTER (WHERE (${includeArchived} OR "archivedAt" IS NULL) AND "status"::text = 'DRAFT')::int AS draft_count,
+        COUNT(*) FILTER (WHERE (${includeArchived} OR "archivedAt" IS NULL) AND "status"::text = 'ISSUED')::int AS issued_count,
+        COUNT(*) FILTER (WHERE (${includeArchived} OR "archivedAt" IS NULL) AND "status"::text = 'UNPAID')::int AS unpaid_count,
+        COUNT(*) FILTER (WHERE (${includeArchived} OR "archivedAt" IS NULL) AND "status"::text = 'PARTIALLY_PAID')::int AS partially_paid_count,
+        COUNT(*) FILTER (WHERE (${includeArchived} OR "archivedAt" IS NULL) AND "status"::text = 'PAID')::int AS paid_count,
+        COUNT(*) FILTER (WHERE (${includeArchived} OR "archivedAt" IS NULL) AND "status"::text = 'OVERDUE')::int AS overdue_count,
+        COUNT(*) FILTER (WHERE (${includeArchived} OR "archivedAt" IS NULL) AND "status"::text = 'CANCELLED')::int AS cancelled_count,
+        COALESCE(SUM("totalAmount") FILTER (WHERE "archivedAt" IS NULL AND "status"::text NOT IN ('CANCELLED', 'DRAFT')), 0)::double precision AS total_billed,
+        COALESCE(SUM("amountPaid") FILTER (WHERE "archivedAt" IS NULL AND "status"::text NOT IN ('CANCELLED', 'DRAFT')), 0)::double precision AS total_collected,
+        COALESCE(SUM("balanceDue") FILTER (WHERE "archivedAt" IS NULL AND "status"::text NOT IN ('CANCELLED', 'DRAFT')), 0)::double precision AS total_outstanding,
+        COALESCE(SUM("balanceDue") FILTER (WHERE "archivedAt" IS NULL AND "status"::text = 'OVERDUE'), 0)::double precision AS overdue_balance
+      FROM "invoices"
+    `,
   ]);
 
-  const statusCounts = Object.fromEntries(
-    INVOICE_STATUS_VALUES.map((st) => [st, 0])
-  ) as Record<InvoiceStatusValue, number>;
-
-  for (const row of groupedCounts) {
-    statusCounts[row.status] = row._count._all;
-  }
+  const stats = summaryStatsRows[0];
+  const statusCounts: Record<InvoiceStatusValue, number> = {
+    DRAFT: stats?.draft_count ?? 0,
+    ISSUED: stats?.issued_count ?? 0,
+    UNPAID: stats?.unpaid_count ?? 0,
+    PARTIALLY_PAID: stats?.partially_paid_count ?? 0,
+    PAID: stats?.paid_count ?? 0,
+    OVERDUE: stats?.overdue_count ?? 0,
+    CANCELLED: stats?.cancelled_count ?? 0,
+  };
 
   return {
     items: rows.map(serializeInvoiceSummary),
     total: rows.length,
     statusCounts,
     kpis: {
-      totalBilled: Number(activeTotals._sum.totalAmount ?? 0),
-      totalCollected: Number(activeTotals._sum.amountPaid ?? 0),
-      totalOutstanding: Number(activeTotals._sum.balanceDue ?? 0),
-      overdueBalance: Number(overdueAgg._sum.balanceDue ?? 0),
+      totalBilled: round2(Number(stats?.total_billed ?? 0)),
+      totalCollected: round2(Number(stats?.total_collected ?? 0)),
+      totalOutstanding: round2(Number(stats?.total_outstanding ?? 0)),
+      overdueBalance: round2(Number(stats?.overdue_balance ?? 0)),
     },
   };
 }
