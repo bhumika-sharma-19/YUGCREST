@@ -43,20 +43,30 @@ function createPool(): Pool {
   });
 }
 
-function createPrismaClient(): PrismaClient {
-  const pool = globalForPrisma.pgPool ?? createPool();
-  globalForPrisma.pgPool = pool;
+function getPrismaClient(): PrismaClient {
+  if (!globalForPrisma.prisma) {
+    const pool = globalForPrisma.pgPool ?? createPool();
+    globalForPrisma.pgPool = pool;
 
-  const adapter = new PrismaPg(pool);
-  return new PrismaClient({
-    adapter,
-    log: process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
-  });
+    const adapter = new PrismaPg(pool);
+    globalForPrisma.prisma = new PrismaClient({
+      adapter,
+      log:
+        process.env.NODE_ENV === "development" ? ["error", "warn"] : ["error"],
+    });
+  }
+  return globalForPrisma.prisma;
 }
 
 /**
- * Shared Prisma client singleton backed by node-postgres Pool + @prisma/adapter-pg.
- * Uses Neon's pooled DATABASE_URL for runtime queries and reuses the pool across reloads.
+ * Lazily initialized Prisma client singleton backed by node-postgres Pool + @prisma/adapter-pg.
+ * Defers DATABASE_URL validation until first query so frontend preview builds succeed
+ * without backend env variables configured.
  */
-export const db = globalForPrisma.prisma ?? createPrismaClient();
-globalForPrisma.prisma = db;
+export const db: PrismaClient = new Proxy({} as PrismaClient, {
+  get(_target, prop) {
+    const client = getPrismaClient();
+    const value = Reflect.get(client, prop, client);
+    return typeof value === "function" ? value.bind(client) : value;
+  },
+});
