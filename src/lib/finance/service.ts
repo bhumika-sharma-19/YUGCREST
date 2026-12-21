@@ -105,7 +105,12 @@ export async function getFinanceSummary(options: {
       : Promise.resolve([]),
     options.includeFinance
       ? db.expense.findMany({
-          where: { expenseDate: { gte: yearStart, lt: yearEnd } },
+          where: {
+            expenseDate: { gte: yearStart, lt: yearEnd },
+            ...(options.includeSalaries
+              ? { category: { slug: { not: "salaries" } } }
+              : {}),
+          },
           select: {
             clientId: true,
             expenseDate: true,

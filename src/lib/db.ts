@@ -36,7 +36,7 @@ function createPool(): Pool {
   const { databaseUrl } = getPostgresEnv();
   return new Pool({
     connectionString: normalizeConnectionString(databaseUrl),
-    max: 20,
+    max: process.env.VERCEL ? 5 : 20,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 10000,
     allowExitOnIdle: true,

@@ -20,7 +20,6 @@ export async function GET(request: Request) {
     !hasAnyPermission(authResult.context, [
       "leads.read",
       "clients.read",
-      "dashboard.read",
     ])
   ) {
     return NextResponse.json(
@@ -96,6 +95,10 @@ export async function POST(request: Request) {
         { status: error.status }
       );
     }
-    throw error;
+    console.error("Failed to create meeting:", error);
+    return NextResponse.json(
+      { ok: false, error: "Unable to schedule meeting." },
+      { status: 500 }
+    );
   }
 }

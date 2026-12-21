@@ -167,7 +167,7 @@ async function fetchProjectStats(
   const rows = await db.$queryRaw<ProjectStatsRow[]>`
     SELECT
       COUNT(*) FILTER (
-        WHERE p."status"::text IN ('NOT_STARTED', 'IN_PROGRESS', 'UNDER_REVIEW')
+        WHERE p."status"::text IN ('NOT_STARTED', 'PLANNING', 'IN_PROGRESS', 'UNDER_REVIEW')
       )::int AS active_projects,
       COUNT(*) FILTER (
         WHERE p."status"::text NOT IN ('COMPLETED', 'CANCELLED')
@@ -208,11 +208,11 @@ async function fetchTaskStats(
   const rows = await db.$queryRaw<TaskStatsRow[]>`
     SELECT
       COUNT(*) FILTER (
-        WHERE t."status"::text IN ('TODO', 'IN_PROGRESS', 'REVIEW', 'BLOCKED')
+        WHERE t."status"::text IN ('TODO', 'IN_PROGRESS', 'REVIEW', 'CHANGES_REQUESTED', 'BLOCKED')
       )::int AS pending_tasks,
       COUNT(*) FILTER (
         WHERE t."dueDate" < ${now}
-          AND t."status"::text IN ('TODO', 'IN_PROGRESS', 'REVIEW', 'BLOCKED')
+          AND t."status"::text IN ('TODO', 'IN_PROGRESS', 'REVIEW', 'CHANGES_REQUESTED', 'BLOCKED')
       )::int AS overview_overdue_tasks,
       COUNT(*) FILTER (
         WHERE t."dueDate" < ${now} AND t."status"::text <> 'COMPLETED'
@@ -327,6 +327,8 @@ async function fetchDashboardFeeds(
   const currentMonth = now.getUTCMonth() + 1;
   const currentYear = now.getUTCFullYear();
 
+  const canSalaries = hasPermission(session, "salaries.read");
+
   const [
     recentEnquiriesRows,
     followUpRows,
@@ -335,7 +337,6 @@ async function fetchDashboardFeeds(
     projectRows,
     overdueTaskRows,
     teamRows,
-    teamTaskGroups,
     paymentAgg,
     expenseAgg,
     salaryAgg,
@@ -426,7 +427,15 @@ async function fetchDashboardFeeds(
           where: {
             archivedAt: null,
             dueDate: { lt: now },
-            status: { in: ["TODO", "IN_PROGRESS", "REVIEW", "BLOCKED"] },
+            status: {
+              in: [
+                "TODO",
+                "IN_PROGRESS",
+                "REVIEW",
+                "CHANGES_REQUESTED",
+                "BLOCKED",
+              ],
+            },
           },
           orderBy: { dueDate: "asc" },
           take: 5,
@@ -452,13 +461,6 @@ async function fetchDashboardFeeds(
           },
         })
       : Promise.resolve([]),
-    flags.canTeam
-      ? db.task.groupBy({
-          by: ["assigneeId", "status"],
-          where: { archivedAt: null, assigneeId: { not: null } },
-          _count: { _all: true },
-        })
-      : Promise.resolve([]),
     flags.canFinance
       ? db.payment.aggregate({
           where: {
@@ -475,7 +477,7 @@ async function fetchDashboardFeeds(
           _sum: { amount: true },
         })
       : Promise.resolve({ _sum: { amount: null } }),
-    flags.canFinance
+    flags.canFinance && canSalaries
       ? db.salaryRecord.aggregate({
           where: {
             month: currentMonth,
@@ -542,6 +544,16 @@ async function fetchDashboardFeeds(
         })
       : Promise.resolve([]),
   ]);
+
+  const teamIds = teamRows.map((emp) => emp.id);
+  const teamTaskGroups =
+    flags.canTeam && teamIds.length > 0
+      ? await db.task.groupBy({
+          by: ["assigneeId", "status"],
+          where: { archivedAt: null, assigneeId: { in: teamIds } },
+          _count: { _all: true },
+        })
+      : [];
 
   let totalClients = 0;
   let activeClients = 0;

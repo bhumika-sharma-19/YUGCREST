@@ -1,6 +1,9 @@
 import { connection, NextResponse } from "next/server";
 import { z } from "zod";
-import { hasPermission, requireApiPermission } from "@/lib/auth/rbac";
+import {
+  hasPermission,
+  requireApiSession,
+} from "@/lib/auth/rbac";
 import {
   getUserNotificationPreferences,
   updateUserNotificationPreferences,
@@ -37,13 +40,14 @@ const patchSettingsSchema = z.discriminatedUnion("kind", [
 
 export async function GET() {
   await connection();
-  const authResult = await requireApiPermission("settings.read");
+  const authResult = await requireApiSession();
   if (!authResult.ok) return authResult.response;
 
+  const canReadSettings = hasPermission(authResult.context, "settings.read");
   const canManage = hasPermission(authResult.context, "settings.manage");
   const [preferences, agencySettings] = await Promise.all([
     getUserNotificationPreferences(authResult.context.user.id),
-    canManage ? listAgencySettings() : Promise.resolve([]),
+    canReadSettings && canManage ? listAgencySettings() : Promise.resolve([]),
   ]);
 
   return NextResponse.json({
@@ -56,7 +60,7 @@ export async function GET() {
 
 export async function PATCH(request: Request) {
   await connection();
-  const authResult = await requireApiPermission("settings.read");
+  const authResult = await requireApiSession();
   if (!authResult.ok) return authResult.response;
 
   let body: unknown;

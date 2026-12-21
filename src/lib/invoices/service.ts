@@ -878,6 +878,23 @@ export async function updateInvoice(
     }
 
     await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "invoices" WHERE id = ${id} FOR UPDATE`;
+      const locked = await tx.invoice.findUnique({
+        where: { id },
+        select: { status: true, amountPaid: true },
+      });
+      if (!locked) {
+        throw new InvoiceServiceError("Invoice not found.", 404);
+      }
+      if (locked.status === "CANCELLED") {
+        throw new InvoiceServiceError("Invoice is already cancelled.", 400);
+      }
+      if (Number(locked.amountPaid) > 0) {
+        throw new InvoiceServiceError(
+          "Cannot cancel an invoice that has recorded payments.",
+          400
+        );
+      }
       await tx.invoice.update({
         where: { id },
         data: { status: "CANCELLED", balanceDue: 0 },
@@ -1030,6 +1047,39 @@ export async function updateInvoice(
   }
 
   await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "invoices" WHERE id = ${id} FOR UPDATE`;
+    const locked = await tx.invoice.findUnique({
+      where: { id },
+      select: { amountPaid: true, status: true },
+    });
+    if (!locked) {
+      throw new InvoiceServiceError("Invoice not found.", 404);
+    }
+    if (locked.status === "CANCELLED" || locked.status === "PAID") {
+      throw new InvoiceServiceError(
+        `Cannot edit a ${locked.status.toLowerCase()} invoice.`,
+        400
+      );
+    }
+
+    const lockedPaid = round2(Number(locked.amountPaid));
+    if (financials.totalAmount < lockedPaid) {
+      throw new InvoiceServiceError(
+        `Invoice total (₹${financials.totalAmount}) cannot be less than amount already paid (₹${lockedPaid}).`,
+        400
+      );
+    }
+    const lockedBalanceDue = Math.max(
+      0,
+      round2(financials.totalAmount - lockedPaid)
+    );
+    let lockedNextStatus: InvoiceStatusValue = locked.status;
+    if (lockedBalanceDue === 0 && financials.totalAmount > 0) {
+      lockedNextStatus = "PAID";
+    } else if (lockedPaid > 0 && locked.status !== "OVERDUE") {
+      lockedNextStatus = "PARTIALLY_PAID";
+    }
+
     if (input.items) {
       await tx.invoiceItem.deleteMany({ where: { invoiceId: id } });
     }
@@ -1038,6 +1088,13 @@ export async function updateInvoice(
       where: { id },
       data: {
         contractId: nextContractId,
+        ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
+        ...(input.milestoneId !== undefined
+          ? { milestoneId: input.milestoneId }
+          : {}),
+        ...(input.paymentTerms !== undefined
+          ? { paymentTerms: input.paymentTerms }
+          : {}),
         invoiceDate: nextInvoiceDate,
         dueDate: nextDueDate,
         subtotal: financials.subtotal,
@@ -1045,8 +1102,8 @@ export async function updateInvoice(
         taxRatePercent: financials.taxRatePercent,
         taxAmount: financials.taxAmount,
         totalAmount: financials.totalAmount,
-        balanceDue: nextBalanceDue,
-        status: nextStatus,
+        balanceDue: lockedBalanceDue,
+        status: lockedNextStatus,
         notes: input.notes === undefined ? existing.notes : input.notes,
         ...(input.items
           ? {

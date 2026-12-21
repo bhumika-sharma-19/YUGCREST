@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import { recordAuditLog } from "@/lib/audit";
 import type { InternalSessionContext } from "@/lib/auth/session";
 import {
@@ -434,7 +434,7 @@ export async function updateService(
   if (input.workflowConfig !== undefined) {
     data.workflowConfig =
       input.workflowConfig === null
-        ? undefined
+        ? Prisma.DbNull
         : (input.workflowConfig as unknown as Prisma.InputJsonValue);
   }
   if (input.billingType !== undefined) data.billingType = input.billingType;

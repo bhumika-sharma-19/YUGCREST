@@ -114,6 +114,33 @@ export const contractsQuerySchema = z.object({
     .transform((val) => val === "true"),
 });
 
+const optionalHttpUrlSchema = z
+  .string()
+  .trim()
+  .max(500, "URL must be at most 500 characters")
+  .refine((val) => val === "" || /^https?:\/\/.+/i.test(val), {
+    message: "URL must start with http:// or https://",
+  })
+  .optional()
+  .transform((val) => (val && val.length > 0 ? val : undefined));
+
+const nullableHttpUrlSchema = z
+  .union([z.string().trim().max(500), z.null()])
+  .optional()
+  .refine(
+    (val) =>
+      val === undefined ||
+      val === null ||
+      val === "" ||
+      /^https?:\/\/.+/i.test(val),
+    { message: "URL must start with http:// or https://" }
+  )
+  .transform((val) => {
+    if (val === undefined) return undefined;
+    if (val === null || val === "") return null;
+    return val;
+  });
+
 export const createContractSchema = z.object({
   title: nonEmptyString("Contract title", 180),
   clientId: nonEmptyString("Client", 64),
@@ -128,7 +155,7 @@ export const createContractSchema = z.object({
   paymentTerms: optionalTrimmedString(1000),
   renewalTerms: optionalTrimmedString(1000),
   autoRenew: z.boolean().default(false),
-  signedDocumentUrl: optionalTrimmedString(500),
+  signedDocumentUrl: optionalHttpUrlSchema,
   notes: optionalTrimmedString(2000),
   status: z.enum(["DRAFT", "ACTIVE"]).default("DRAFT"),
   activateServices: z.boolean().default(true),
@@ -143,7 +170,7 @@ export const convertProposalToContractSchema = z.object({
   paymentTerms: optionalTrimmedString(1000),
   renewalTerms: optionalTrimmedString(1000),
   autoRenew: z.boolean().default(false),
-  signedDocumentUrl: optionalTrimmedString(500),
+  signedDocumentUrl: optionalHttpUrlSchema,
   notes: optionalTrimmedString(2000),
   status: z.enum(["DRAFT", "ACTIVE"]).default("ACTIVE"),
   activateServices: z.boolean().default(true),
@@ -161,7 +188,7 @@ export const updateContractSchema = z.object({
   paymentTerms: nullableTrimmedString(1000),
   renewalTerms: nullableTrimmedString(1000),
   autoRenew: z.boolean().optional(),
-  signedDocumentUrl: nullableTrimmedString(500),
+  signedDocumentUrl: nullableHttpUrlSchema,
   notes: nullableTrimmedString(2000),
   status: z.enum(CONTRACT_STATUS_VALUES).optional(),
   activateLinkedServices: z.boolean().optional(),

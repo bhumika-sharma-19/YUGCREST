@@ -38,3 +38,15 @@ export function getAiGatewayEnv() {
   ]);
   return env.aiGateway;
 }
+
+/**
+ * Validated Neon Realtime configuration for sealing live queries on the server.
+ * Never expose `secret` to browser code.
+ */
+export function getRealtimeEnv() {
+  const env = parseEnv(neonConfig, [
+    "NEON_REALTIME_URL",
+    "NEON_REALTIME_SECRET",
+  ]);
+  return env.realtime;
+}

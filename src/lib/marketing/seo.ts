@@ -15,7 +15,14 @@ export const createSeoItemSchema = z.object({
   campaignId: z.string().trim().max(64).optional().or(z.literal("").transform(() => undefined)),
   itemType: z.enum(SEO_ITEM_TYPES).default("KEYWORD"),
   title: nonEmptyString("Title", 180),
-  targetUrl: z.string().trim().max(500).optional(),
+  targetUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine((val) => val === "" || /^https?:\/\/.+/i.test(val), {
+      message: "Target URL must start with http:// or https://",
+    })
+    .optional(),
   keyword: z.string().trim().max(160).optional(),
   currentRank: z.coerce.number().int().min(1).max(1000).optional(),
   targetRank: z.coerce.number().int().min(1).max(1000).optional(),

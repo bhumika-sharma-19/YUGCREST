@@ -331,6 +331,9 @@ export async function recordPayment(
   }
 
   const paymentId = await db.$transaction(async (tx) => {
+    // Lock the invoice row to serialize concurrent payments and prevent overpayment.
+    await tx.$queryRaw`SELECT id FROM "invoices" WHERE id = ${input.invoiceId} FOR UPDATE`;
+
     const invoice = await tx.invoice.findUnique({
       where: { id: input.invoiceId },
       select: {
@@ -552,7 +555,13 @@ export async function deletePayment(
       throw new PaymentServiceError("Payment record not found.", 404);
     }
 
-    await tx.payment.delete({ where: { id } });
+    // Lock parent invoice row to serialize balance recomputation with concurrent payments.
+    await tx.$queryRaw`SELECT id FROM "invoices" WHERE id = ${existing.invoice.id} FOR UPDATE`;
+
+    const deleted = await tx.payment.deleteMany({ where: { id } });
+    if (deleted.count === 0) {
+      throw new PaymentServiceError("Payment record not found.", 404);
+    }
 
     const remainingAgg = await tx.payment.aggregate({
       where: { invoiceId: existing.invoice.id },

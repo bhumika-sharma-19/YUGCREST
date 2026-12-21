@@ -84,6 +84,33 @@ const nullableDateString = (label: string) =>
       return val;
     });
 
+const optionalMeetingLinkSchema = z
+  .string()
+  .trim()
+  .max(500, "Meeting link must be at most 500 characters")
+  .refine((val) => val === "" || /^https?:\/\/.+/i.test(val), {
+    message: "Meeting link must start with http:// or https://",
+  })
+  .optional()
+  .transform((val) => (val && val.length > 0 ? val : undefined));
+
+const nullableMeetingLinkSchema = z
+  .union([z.string().trim().max(500), z.null()])
+  .optional()
+  .refine(
+    (val) =>
+      val === undefined ||
+      val === null ||
+      val === "" ||
+      /^https?:\/\/.+/i.test(val),
+    { message: "Meeting link must start with http:// or https://" }
+  )
+  .transform((val) => {
+    if (val === undefined) return undefined;
+    if (val === null || val === "") return null;
+    return val;
+  });
+
 export const meetingsQuerySchema = z.object({
   leadId: optionalTrimmedString(64),
   clientId: optionalTrimmedString(64),
@@ -97,7 +124,7 @@ export const createMeetingSchema = z.object({
   clientId: optionalTrimmedString(64),
   organizerId: optionalTrimmedString(64),
   meetingMethod: z.enum(MEETING_METHOD_VALUES).default("GOOGLE_MEET"),
-  meetingLink: optionalTrimmedString(500),
+  meetingLink: optionalMeetingLinkSchema,
   scheduledAt: nonEmptyString("Scheduled date & time", 50).refine(
     (val) => !Number.isNaN(Date.parse(val)),
     "Please enter a valid scheduled date and time"
@@ -113,7 +140,7 @@ export const updateMeetingSchema = z.object({
   action: z.enum(["update", "complete", "cancel"]).default("update"),
   title: nonEmptyString("Meeting title", 180).optional(),
   meetingMethod: z.enum(MEETING_METHOD_VALUES).optional(),
-  meetingLink: nullableTrimmedString(500),
+  meetingLink: nullableMeetingLinkSchema,
   scheduledAt: nonEmptyString("Scheduled date & time", 50)
     .refine(
       (val) => !Number.isNaN(Date.parse(val)),

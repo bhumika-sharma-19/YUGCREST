@@ -68,6 +68,10 @@ export async function POST(
         { status: error.status }
       );
     }
-    throw error;
+    console.error("Failed to generate milestone invoice:", error);
+    return NextResponse.json(
+      { ok: false, error: "Unable to generate milestone invoice." },
+      { status: 500 }
+    );
   }
 }

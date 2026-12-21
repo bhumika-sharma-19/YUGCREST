@@ -186,7 +186,10 @@ async function provisionOptionalNeonAuthUser(params: {
 }): Promise<string | null> {
   const baseUrl = process.env.NEON_AUTH_BASE_URL;
   if (!baseUrl) {
-    return null;
+    throw new TeamServiceError(
+      "Login credential provisioning is unavailable because NEON_AUTH_BASE_URL is not configured.",
+      503
+    );
   }
 
   const response = await fetch(`${baseUrl}/sign-up/email`, {
@@ -203,9 +206,13 @@ async function provisionOptionalNeonAuthUser(params: {
   });
 
   if (!response.ok) {
-    const errorText = await response.text();
+    console.error(
+      "Neon Auth credential provisioning failed:",
+      response.status,
+      await response.text().catch(() => "")
+    );
     throw new TeamServiceError(
-      `Could not provision login credentials (${response.status}): ${errorText}`,
+      `Could not provision login credentials (status ${response.status}).`,
       400
     );
   }
@@ -373,9 +380,14 @@ export async function updateTeamMember(
     throw new TeamServiceError("Team member not found.", 404);
   }
 
-  if (input.action === "archive" && existing.userId === actor.user.id) {
+  const isDeactivatingSelf =
+    existing.userId === actor.user.id &&
+    (input.action === "archive" ||
+      input.employmentStatus === "INACTIVE" ||
+      input.employmentStatus === "TERMINATED");
+  if (isDeactivatingSelf) {
     throw new TeamServiceError(
-      "You cannot archive your own active user account.",
+      "You cannot archive or deactivate your own active user account.",
       400
     );
   }
@@ -390,19 +402,42 @@ export async function updateTeamMember(
     );
   }
 
+  let targetRoleSlug: string | null = null;
   if (input.roleId) {
     const targetRole = await db.role.findUnique({
       where: { id: input.roleId },
-      select: { id: true, slug: true },
+      select: {
+        id: true,
+        slug: true,
+        permissions: { select: { permission: { select: { key: true } } } },
+      },
     });
     if (!targetRole) {
       throw new TeamServiceError("Selected role does not exist.", 400);
     }
-    if (targetRole.slug === "owner" && actor.user.role.slug !== "owner") {
-      throw new TeamServiceError(
-        "Only an Owner can assign the Owner role.",
-        403
+    targetRoleSlug = targetRole.slug;
+    if (actor.user.role.slug !== "owner") {
+      if (existing.userId === actor.user.id && input.roleId !== existing.user?.roleId) {
+        throw new TeamServiceError(
+          "You cannot change your own role.",
+          403
+        );
+      }
+      if (targetRole.slug === "owner") {
+        throw new TeamServiceError(
+          "Only an Owner can assign the Owner role.",
+          403
+        );
+      }
+      const missingPerm = targetRole.permissions.find(
+        (entry) => !actor.permissions.has(entry.permission.key)
       );
+      if (missingPerm) {
+        throw new TeamServiceError(
+          "You cannot assign a role with permissions you do not hold.",
+          403
+        );
+      }
     }
   }
 
@@ -420,6 +455,33 @@ export async function updateTeamMember(
     const now = new Date();
     const isArchive = input.action === "archive";
     const isRestore = input.action === "restore";
+
+    const willDeactivate =
+      isArchive ||
+      input.employmentStatus === "INACTIVE" ||
+      input.employmentStatus === "TERMINATED";
+    const willDemoteOwner =
+      targetRoleSlug !== null && targetRoleSlug !== "owner";
+
+    if (
+      existing.user?.role.slug === "owner" &&
+      (willDeactivate || willDemoteOwner)
+    ) {
+      const otherActiveOwners = await tx.user.count({
+        where: {
+          id: { not: existing.user.id },
+          isActive: true,
+          archivedAt: null,
+          role: { slug: "owner" },
+        },
+      });
+      if (otherActiveOwners === 0) {
+        throw new TeamServiceError(
+          "Cannot deactivate or demote the last active Owner account.",
+          400
+        );
+      }
+    }
 
     if (existing.userId) {
       await tx.user.update({

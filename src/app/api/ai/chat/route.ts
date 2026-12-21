@@ -22,6 +22,12 @@ export async function POST(request: Request) {
       { status: 400 }
     );
   }
+  if (prompt.length > 4000) {
+    return NextResponse.json(
+      { error: "prompt must be at most 4000 characters" },
+      { status: 400 }
+    );
+  }
 
   try {
     const result = await generateAiReply(prompt);

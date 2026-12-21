@@ -1,6 +1,6 @@
 import { connection, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireApiPermission } from "@/lib/auth/rbac";
+import { hasPermission, requireApiPermission } from "@/lib/auth/rbac";
 import {
   AUTOMATION_RULE_KEYS,
   getAutomationsOverview,
@@ -110,13 +110,23 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ ok: true, results, overview, workflowEngine });
   } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (/not found/i.test(message)) {
+      return NextResponse.json({ ok: false, error: message }, { status: 404 });
+    }
+    if (/disabled|cannot retry|already succeeded/i.test(message)) {
+      return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    }
+    console.error("Automation execution failed:", error);
     return NextResponse.json(
       {
         ok: false,
         error:
-          error instanceof Error ? error.message : "Automation execution failed",
+          process.env.NODE_ENV === "production"
+            ? "Automation execution failed."
+            : message || "Automation execution failed.",
       },
-      { status: 400 }
+      { status: 500 }
     );
   }
 }
@@ -149,6 +159,15 @@ export async function PATCH(request: Request) {
 
   try {
     if (parsed.data.action === "set_contract_prereq") {
+      if (!hasPermission(authResult.context, "settings.manage")) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "Forbidden: missing permission 'settings.manage'",
+          },
+          { status: 403 }
+        );
+      }
       await updateAgencySetting(
         "require_signed_contract_for_project",
         { enabled: parsed.data.requireSignedContract },
@@ -172,13 +191,20 @@ export async function PATCH(request: Request) {
     const workflowEngine = await getWorkflowEngineOverview();
     return NextResponse.json({ ok: true, updatedRule, workflowEngine });
   } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (/not found/i.test(message)) {
+      return NextResponse.json({ ok: false, error: message }, { status: 404 });
+    }
+    console.error("Failed to update workflow setting:", error);
     return NextResponse.json(
       {
         ok: false,
         error:
-          error instanceof Error ? error.message : "Failed to update workflow setting",
+          process.env.NODE_ENV === "production"
+            ? "Failed to update workflow setting."
+            : message || "Failed to update workflow setting.",
       },
-      { status: 400 }
+      { status: 500 }
     );
   }
 }

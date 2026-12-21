@@ -10,7 +10,9 @@ const nextConfig: NextConfig = {
     formats: ["image/avif", "image/webp"],
   },
   experimental: {
-    turbopackPluginRuntimeStrategy: "forceWorkerThreads",
+    ...(process.platform === "win32"
+      ? { turbopackPluginRuntimeStrategy: "forceWorkerThreads" as const }
+      : {}),
     optimizePackageImports: ["lucide-react"],
   },
   turbopack: {

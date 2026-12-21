@@ -1,4 +1,5 @@
-import "dotenv/config";
+import { randomBytes } from "node:crypto";
+import dotenv from "dotenv";
 import { stdin as input, stdout as output } from "node:process";
 import readline from "node:readline/promises";
 import { PrismaPg } from "@prisma/adapter-pg";
@@ -6,6 +7,8 @@ import { Pool } from "pg";
 import { z } from "zod";
 import { PrismaClient } from "../src/generated/prisma/client";
 import { emailSchema, nonEmptyString, parseInput } from "../src/lib/validation";
+
+dotenv.config({ path: [".env.local", ".env"] });
 
 const ownerBootstrapSchema = z.object({
   name: nonEmptyString("Full name", 120),
@@ -91,7 +94,10 @@ async function main() {
   const connectionString =
     process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL;
   const authBaseUrl = process.env.NEON_AUTH_BASE_URL;
-  const origin = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  const origin =
+    process.env.NEXT_PUBLIC_SITE_URL ??
+    process.env.NEXT_PUBLIC_APP_URL ??
+    "http://localhost:3000";
 
   if (!connectionString) {
     throw new Error("DATABASE_URL_UNPOOLED or DATABASE_URL must be set.");
@@ -112,7 +118,25 @@ async function main() {
     ...parsed.data,
   });
 
-  const pool = new Pool({ connectionString });
+function normalizeConnectionString(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl);
+    const sslMode = url.searchParams.get("sslmode")?.toLowerCase();
+    const useLibpqCompat = url.searchParams.get("uselibpqcompat") === "true";
+    if (
+      !useLibpqCompat &&
+      (sslMode === "prefer" || sslMode === "require" || sslMode === "verify-ca")
+    ) {
+      url.searchParams.set("sslmode", "verify-full");
+      return url.toString();
+    }
+  } catch {
+    // Fall back to raw connection string if URL parsing fails.
+  }
+  return rawUrl;
+}
+
+  const pool = new Pool({ connectionString: normalizeConnectionString(connectionString) });
   const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
 
   try {
@@ -161,7 +185,7 @@ async function main() {
         if (!existingEmployee) {
           await tx.employee.create({
             data: {
-              employeeCode: `YC-EMP-${Date.now().toString().slice(-4)}`,
+              employeeCode: `YC-EMP-${randomBytes(3).toString("hex").toUpperCase()}`,
               userId: upsertedUser.id,
               departmentId: operationsDept.id,
               fullName: parsed.data.name,

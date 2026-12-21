@@ -1,5 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { recordAuditLog } from "@/lib/audit";
+import { hasPermission } from "@/lib/auth/rbac";
 import type { InternalSessionContext } from "@/lib/auth/session";
 import { INTERACTIVE_TX_OPTIONS } from "@/lib/clients/lead-conversion";
 import { db } from "@/lib/db";
@@ -140,6 +141,19 @@ export async function createMeeting(
     throw new MeetingServiceError(
       "Link this meeting to a Lead or Client.",
       400
+    );
+  }
+
+  if (input.leadId && !hasPermission(actor, "leads.update") && !hasPermission(actor, "leads.manage")) {
+    throw new MeetingServiceError(
+      "Forbidden: missing permission 'leads.update' to schedule a lead meeting.",
+      403
+    );
+  }
+  if (input.clientId && !hasPermission(actor, "clients.update") && !hasPermission(actor, "clients.manage")) {
+    throw new MeetingServiceError(
+      "Forbidden: missing permission 'clients.update' to schedule a client meeting.",
+      403
     );
   }
 
@@ -353,6 +367,37 @@ export async function updateMeeting(
     throw new MeetingServiceError("Meeting not found.", 404);
   }
 
+  if (
+    existing.leadId &&
+    (input.leadStatus !== undefined || input.followUpDate !== undefined || input.action === "complete") &&
+    !hasPermission(actor, "leads.update") &&
+    !hasPermission(actor, "leads.manage")
+  ) {
+    throw new MeetingServiceError(
+      "Forbidden: missing permission 'leads.update' to update this lead meeting.",
+      403
+    );
+  }
+
+  if (
+    existing.clientId &&
+    !existing.leadId &&
+    !hasPermission(actor, "clients.update") &&
+    !hasPermission(actor, "clients.manage")
+  ) {
+    throw new MeetingServiceError(
+      "Forbidden: missing permission 'clients.update' to update this client meeting.",
+      403
+    );
+  }
+
+  if (input.createFollowUpTask && !hasPermission(actor, "tasks.create") && !hasPermission(actor, "tasks.manage")) {
+    throw new MeetingServiceError(
+      "Forbidden: missing permission 'tasks.create' to create a follow-up task.",
+      403
+    );
+  }
+
   let followUpTaskId: string | null = null;
 
   const updated = await db.$transaction(async (tx) => {
@@ -425,7 +470,7 @@ export async function updateMeeting(
         });
       }
 
-      if (input.action === "complete") {
+      if (input.action === "complete" && existing.status !== "COMPLETED") {
         await tx.leadActivity.create({
           data: {
             leadId: existing.leadId,

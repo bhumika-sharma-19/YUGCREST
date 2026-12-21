@@ -273,7 +273,7 @@ export async function generateAgencyReport(
                     (clientStats.active_clients / clientStats.total_clients) *
                       100
                   )
-                : 100,
+                : 0,
             clientsByService: clientServicesRows.map((row) => ({
               serviceName: row.service_name,
               count: row.count,
@@ -612,9 +612,12 @@ export async function generateAgencyReport(
 
 function escapeCsvCell(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return "";
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? String(value) : "";
+  }
   let str = String(value);
-  // Neutralize Excel/Sheets formula injection on exported CSV cells
-  if (/^[=+\-@\t\r]/.test(str)) {
+  // Neutralize Excel/Sheets formula injection on exported string cells (including leading whitespace).
+  if (/^[\s\u000b\u000c]*[=+\-@]/.test(str) || /^[\t\r]/.test(str)) {
     str = `'${str}`;
   }
   if (/[",\n\r]/.test(str)) {

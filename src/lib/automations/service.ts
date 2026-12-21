@@ -116,7 +116,7 @@ export async function getAutomationsOverview(): Promise<AutomationsOverviewResul
     db.contract.count({
       where: {
         archivedAt: null,
-        status: "ACTIVE",
+        status: { in: ["ACTIVE", "EXPIRING_SOON"] },
         endDate: { lte: fourteenDaysFromNow },
       },
     }),
@@ -209,6 +209,8 @@ async function createDedupedNotification(input: {
       recipientUserId: input.recipientUserId,
       entityType: input.entityType,
       entityId: input.entityId,
+      type: input.type,
+      title: input.title,
       createdAt: { gte: since },
     },
     select: { id: true },
@@ -256,11 +258,17 @@ async function runSingleRule(
     });
 
     if (candidates.length > 0) {
-      await db.invoice.updateMany({
-        where: { id: { in: candidates.map((c) => c.id) } },
+      const updated = await db.invoice.updateMany({
+        where: {
+          id: { in: candidates.map((c) => c.id) },
+          archivedAt: null,
+          status: { in: ["ISSUED", "UNPAID", "PARTIALLY_PAID"] },
+          balanceDue: { gt: 0 },
+          dueDate: { lt: now },
+        },
         data: { status: "OVERDUE" },
       });
-      updatedCount = candidates.length;
+      updatedCount = updated.count;
 
       const recipients = await db.user.findMany({
         where: {
@@ -292,13 +300,14 @@ async function runSingleRule(
     const activeContracts = await db.contract.findMany({
       where: {
         archivedAt: null,
-        status: "ACTIVE",
+        status: { in: ["ACTIVE", "EXPIRING_SOON"] },
         endDate: { lte: fourteenDaysFromNow },
       },
       select: {
         id: true,
         contractNumber: true,
         title: true,
+        status: true,
         endDate: true,
         client: { select: { companyName: true } },
       },
@@ -308,23 +317,36 @@ async function runSingleRule(
       (c) => c.endDate && c.endDate.getTime() < now.getTime()
     );
     const toFlagExpiring = activeContracts.filter(
-      (c) => c.endDate && c.endDate.getTime() >= now.getTime()
+      (c) =>
+        c.status === "ACTIVE" &&
+        c.endDate &&
+        c.endDate.getTime() >= now.getTime()
     );
 
     if (toExpire.length > 0) {
-      await db.contract.updateMany({
-        where: { id: { in: toExpire.map((c) => c.id) } },
+      const expiredRes = await db.contract.updateMany({
+        where: {
+          id: { in: toExpire.map((c) => c.id) },
+          archivedAt: null,
+          status: { in: ["ACTIVE", "EXPIRING_SOON"] },
+          endDate: { lt: now },
+        },
         data: { status: "EXPIRED" },
       });
+      updatedCount += expiredRes.count;
     }
     if (toFlagExpiring.length > 0) {
-      await db.contract.updateMany({
-        where: { id: { in: toFlagExpiring.map((c) => c.id) } },
+      const expiringRes = await db.contract.updateMany({
+        where: {
+          id: { in: toFlagExpiring.map((c) => c.id) },
+          archivedAt: null,
+          status: "ACTIVE",
+          endDate: { gte: now, lte: fourteenDaysFromNow },
+        },
         data: { status: "EXPIRING_SOON" },
       });
+      updatedCount += expiringRes.count;
     }
-
-    updatedCount = toExpire.length + toFlagExpiring.length;
 
     if (updatedCount > 0) {
       const recipients = await db.user.findMany({

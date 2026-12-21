@@ -34,9 +34,15 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { BrandWordmark } from "@/components/public/brand-mark";
+import type { LiveNotificationRow } from "@/app/api/admin/notifications/live/route";
 import type { AdminIconName, AdminNavItem } from "@/lib/admin-navigation";
+import { getRealtimeClient } from "@/lib/realtime/client";
 import { formatShortDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import {
+  QueryRefreshController,
+  type SealedLiveQuery,
+} from "@neon/realtime/client";
 
 const ICON_MAP: Record<AdminIconName, LucideIcon> = {
   "layout-dashboard": LayoutDashboard,
@@ -196,6 +202,87 @@ export function AdminShell({
   const notifContainerRef = useRef<HTMLDivElement>(null);
 
   const unreadCount = unreadOverride ?? unreadNotifications;
+
+  useEffect(() => {
+    let cancelled = false;
+    let stopListening: (() => void) | undefined;
+    let unsubscribe: (() => void) | undefined;
+    let refresher: QueryRefreshController<LiveNotificationRow> | undefined;
+
+    async function fetchCapability(): Promise<{
+      url: string;
+      sealedQuery: SealedLiveQuery<LiveNotificationRow>;
+    }> {
+      const res = await fetch("/api/admin/notifications/live", {
+        method: "POST",
+        cache: "no-store",
+      });
+      const payload = (await res.json()) as {
+        ok?: boolean;
+        url?: string;
+        sealedQuery?: SealedLiveQuery<LiveNotificationRow>;
+        error?: string;
+      };
+      if (!res.ok || !payload.ok || !payload.url || !payload.sealedQuery) {
+        throw new Error(payload.error ?? "Realtime capability unavailable");
+      }
+      return { url: payload.url, sealedQuery: payload.sealedQuery };
+    }
+
+    async function startLiveNotifications() {
+      try {
+        const { url, sealedQuery } = await fetchCapability();
+        if (cancelled) return;
+
+        const client = getRealtimeClient(url);
+        const subscription = client.subscribe(sealedQuery);
+        unsubscribe = () => subscription.unsubscribe();
+
+        stopListening = subscription.onChange(({ data }) => {
+          if (cancelled || !data) return;
+          const mapped: NotificationEntry[] = data.map((row) => ({
+            id: row.id,
+            title: row.title,
+            message: row.message,
+            type: row.type,
+            entityType: row.entityType,
+            entityId: row.entityId,
+            isRead: row.isRead,
+            createdAt:
+              row.createdAt instanceof Date
+                ? row.createdAt.toISOString()
+                : String(row.createdAt),
+          }));
+          setNotifications(mapped);
+          setUnreadOverride(mapped.filter((item) => !item.isRead).length);
+        });
+
+        refresher = new QueryRefreshController({
+          query: sealedQuery,
+          subscription,
+          refreshQuery: async () => (await fetchCapability()).sealedQuery,
+          renewSubscription: async (replacement) => {
+            await subscription.renew(replacement);
+          },
+          onRefreshExhausted: () => {
+            // Leave existing notification fetch/manual refresh active.
+          },
+        });
+        refresher.start();
+      } catch {
+        // Realtime is progressive enhancement; manual /api/admin/notifications fetch remains active.
+      }
+    }
+
+    void startLiveNotifications();
+
+    return () => {
+      cancelled = true;
+      refresher?.stop();
+      stopListening?.();
+      unsubscribe?.();
+    };
+  }, []);
 
   useEffect(() => {
     if (!notifOpen) return;

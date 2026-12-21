@@ -610,20 +610,20 @@ export async function updateTask(
   const isChangesRequested = input.action === "request_changes";
   const isSubmitReview = input.action === "submit_review";
 
-  if (isReviewApproval || isChangesRequested) {
-    const isDesignatedReviewer =
-      Boolean(existing.reviewerId) &&
-      existing.reviewerId === actor.user.employee?.id;
-    const isProjectManager =
-      Boolean(existing.project?.managerId) &&
-      existing.project?.managerId === actor.user.employee?.id;
-    const hasApprovalAuthority =
-      actor.user.role.slug === "owner" ||
-      actor.user.role.slug === "admin" ||
-      hasAnyPermission(actor, ["tasks.manage", "projects.manage"]) ||
-      isDesignatedReviewer ||
-      isProjectManager;
+  const isDesignatedReviewer =
+    Boolean(existing.reviewerId) &&
+    existing.reviewerId === actor.user.employee?.id;
+  const isProjectManager =
+    Boolean(existing.project?.managerId) &&
+    existing.project?.managerId === actor.user.employee?.id;
+  const hasApprovalAuthority =
+    actor.user.role.slug === "owner" ||
+    actor.user.role.slug === "admin" ||
+    hasAnyPermission(actor, ["tasks.manage", "projects.manage"]) ||
+    isDesignatedReviewer ||
+    isProjectManager;
 
+  if (isReviewApproval || isChangesRequested) {
     if (!hasApprovalAuthority) {
       throw new TaskServiceError(
         "Forbidden: only the designated reviewer, Project Manager, or Admin can approve or request changes.",
@@ -637,6 +637,30 @@ export async function updateTask(
         400
       );
     }
+  }
+
+  if (
+    input.action === "update" &&
+    input.status === "COMPLETED" &&
+    existing.status !== "COMPLETED" &&
+    !hasApprovalAuthority
+  ) {
+    throw new TaskServiceError(
+      "Forbidden: submit this task for review instead of marking it COMPLETED directly.",
+      403
+    );
+  }
+
+  if (
+    input.action === "update" &&
+    input.reviewerId !== undefined &&
+    input.reviewerId !== existing.reviewerId &&
+    !hasApprovalAuthority
+  ) {
+    throw new TaskServiceError(
+      "Forbidden: only a Project Manager, Admin, or task manager can change the reviewer.",
+      403
+    );
   }
 
   const nextIsInternal = input.isInternal ?? existing.isInternal;
@@ -666,6 +690,27 @@ export async function updateTask(
   }
   if (input.reviewerId && (!reviewer || reviewer.archivedAt)) {
     throw new TaskServiceError("Selected reviewer is unavailable.", 400);
+  }
+  if (input.projectId && !nextIsInternal && input.projectId !== existing.projectId) {
+    const proj = await db.project.findUnique({
+      where: { id: input.projectId },
+      select: { id: true, archivedAt: true },
+    });
+    if (!proj || proj.archivedAt) {
+      throw new TaskServiceError("Selected project is unavailable.", 400);
+    }
+  }
+  if (input.milestoneId && nextProjectId) {
+    const ms = await db.projectMilestone.findUnique({
+      where: { id: input.milestoneId },
+      select: { id: true, projectId: true },
+    });
+    if (!ms || ms.projectId !== nextProjectId) {
+      throw new TaskServiceError(
+        "Selected milestone does not belong to the task project.",
+        400
+      );
+    }
   }
 
   const data: Prisma.TaskUncheckedUpdateInput = {};
@@ -804,7 +849,11 @@ export async function updateTask(
         existing.milestoneId
       );
     }
-    if (updated.projectId) {
+    if (
+      updated.projectId &&
+      (updated.projectId !== existing.projectId ||
+        updated.milestoneId !== existing.milestoneId)
+    ) {
       await recalculateProjectProgress(
         tx,
         updated.projectId,
@@ -912,7 +961,7 @@ export async function updateTask(
     try {
       await emitAndDispatchWorkflowEvent({
         eventKey: workflowEventToEmit,
-        idempotencyKey: `${workflowEventToEmit}:${id}:${Date.now()}`,
+        idempotencyKey: `${workflowEventToEmit}:${id}:${existing.status}:${targetStatus ?? existing.status}`,
         entityType: "Task",
         entityId: id,
         payload: {
@@ -951,13 +1000,14 @@ export async function addTaskComment(
     select: {
       id: true,
       title: true,
+      archivedAt: true,
       createdByUserId: true,
       assignee: { select: { userId: true } },
     },
   });
 
-  if (!task) {
-    throw new TaskServiceError("Task not found.", 404);
+  if (!task || task.archivedAt) {
+    throw new TaskServiceError("Task not found or archived.", 404);
   }
 
   const created = await db.$transaction(async (tx) => {

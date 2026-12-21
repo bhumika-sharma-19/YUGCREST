@@ -33,7 +33,9 @@ export async function PATCH(
   }
 
   const requiredPermission =
-    parsed.data.action === "archive" ? "team.archive" : "team.update";
+    parsed.data.action === "archive" || parsed.data.action === "restore"
+      ? "team.archive"
+      : "team.update";
   if (!hasPermission(authResult.context, requiredPermission)) {
     return NextResponse.json(
       {

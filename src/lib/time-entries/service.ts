@@ -99,12 +99,21 @@ function isDeliveryManager(actor: InternalSessionContext): boolean {
 }
 
 export async function listTimeEntries(
-  query: Partial<TimeEntriesQueryInput> = {}
+  query: Partial<TimeEntriesQueryInput> = {},
+  actor?: InternalSessionContext
 ): Promise<ListTimeEntriesResult> {
   const where: Prisma.TimeEntryWhereInput = {};
   if (query.taskId) where.taskId = query.taskId;
   if (query.projectId) where.projectId = query.projectId;
-  if (query.employeeId) where.employeeId = query.employeeId;
+  if (actor && !isDeliveryManager(actor)) {
+    const ownEmployeeId = actor.user.employee?.id;
+    if (!ownEmployeeId) {
+      return { items: [], totalMinutes: 0, billableMinutes: 0 };
+    }
+    where.employeeId = ownEmployeeId;
+  } else if (query.employeeId) {
+    where.employeeId = query.employeeId;
+  }
   if (query.billableOnly) where.isBillable = true;
 
   const rows = await db.timeEntry.findMany({
@@ -167,6 +176,12 @@ export async function createTimeEntry(
   }
   if (input.taskId && (!task || task.archivedAt)) {
     throw new TimeEntryServiceError("Selected task is unavailable.", 400);
+  }
+  if (input.projectId && task?.projectId && task.projectId !== input.projectId) {
+    throw new TimeEntryServiceError(
+      "Selected task does not belong to the specified project.",
+      400
+    );
   }
 
   const resolvedProjectId = input.projectId ?? task?.projectId ?? null;

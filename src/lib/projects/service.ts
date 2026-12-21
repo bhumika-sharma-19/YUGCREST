@@ -483,7 +483,7 @@ export async function getProjectDetail(
         },
       },
     }),
-    listTimeEntries({ projectId: id }),
+    listTimeEntries({ projectId: id }, session),
     db.document.findMany({
       where: { projectId: id },
       orderBy: { createdAt: "desc" },
@@ -497,7 +497,7 @@ export async function getProjectDetail(
         createdAt: true,
       },
     }),
-    canFinance || canSeeBudget
+    canFinance
       ? db.invoice.findMany({
           where: { projectId: id, archivedAt: null },
           orderBy: { invoiceDate: "desc" },
@@ -512,7 +512,7 @@ export async function getProjectDetail(
           },
         })
       : Promise.resolve([]),
-    canFinance || canSeeBudget
+    canFinance
       ? db.expense.findMany({
           where: { projectId: id },
           orderBy: { expenseDate: "desc" },

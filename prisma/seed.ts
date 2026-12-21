@@ -1,4 +1,4 @@
-import "dotenv/config";
+import dotenv from "dotenv";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import { PrismaClient, type Prisma } from "../src/generated/prisma/client";
@@ -7,6 +7,8 @@ import {
   DEFAULT_WORKFLOW_RULES,
 } from "../src/lib/workflows/defaults";
 
+dotenv.config({ path: [".env.local", ".env"] });
+
 const connectionString =
   process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL;
 
@@ -14,7 +16,25 @@ if (!connectionString) {
   throw new Error("DATABASE_URL_UNPOOLED or DATABASE_URL must be set to seed.");
 }
 
-const pool = new Pool({ connectionString });
+function normalizeConnectionString(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl);
+    const sslMode = url.searchParams.get("sslmode")?.toLowerCase();
+    const useLibpqCompat = url.searchParams.get("uselibpqcompat") === "true";
+    if (
+      !useLibpqCompat &&
+      (sslMode === "prefer" || sslMode === "require" || sslMode === "verify-ca")
+    ) {
+      url.searchParams.set("sslmode", "verify-full");
+      return url.toString();
+    }
+  } catch {
+    // Fall back to raw connection string if URL parsing fails.
+  }
+  return rawUrl;
+}
+
+const pool = new Pool({ connectionString: normalizeConnectionString(connectionString) });
 const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
 
 const ROLES = [

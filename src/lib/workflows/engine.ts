@@ -822,7 +822,7 @@ export async function emitAndDispatchWorkflowEvent(
 
   const existingEvent = await db.workflowEvent.findUnique({
     where: { idempotencyKey: input.idempotencyKey },
-    select: { id: true, status: true },
+    select: { id: true, status: true, updatedAt: true },
   });
 
   if (existingEvent?.status === "PROCESSED") {
@@ -835,26 +835,63 @@ export async function emitAndDispatchWorkflowEvent(
 
   const payload = input.payload ?? {};
   const actor = await resolveActorContext(input.actor, input.actorUserId);
+  const staleLeaseCutoff = new Date(Date.now() - 5 * 60_000);
 
-  const eventRow = await db.workflowEvent.upsert({
-    where: { idempotencyKey: input.idempotencyKey },
-    create: {
-      eventKey: input.eventKey,
-      idempotencyKey: input.idempotencyKey,
-      entityType: input.entityType,
-      entityId: input.entityId,
-      payload: payload as Prisma.InputJsonValue,
-      actorUserId: input.actor?.user.id ?? input.actorUserId ?? null,
-      status: "PROCESSING",
-      attempts: 1,
-    },
-    update: {
-      status: "PROCESSING",
-      attempts: { increment: 1 },
-      lastError: null,
-    },
-    select: { id: true },
-  });
+  let eventId: string;
+  if (!existingEvent) {
+    try {
+      const createdEvent = await db.workflowEvent.create({
+        data: {
+          eventKey: input.eventKey,
+          idempotencyKey: input.idempotencyKey,
+          entityType: input.entityType,
+          entityId: input.entityId,
+          payload: payload as Prisma.InputJsonValue,
+          actorUserId: input.actor?.user.id ?? input.actorUserId ?? null,
+          status: "PROCESSING",
+          attempts: 1,
+        },
+        select: { id: true },
+      });
+      eventId = createdEvent.id;
+    } catch {
+      // Another worker concurrently inserted the same idempotencyKey.
+      const raced = await db.workflowEvent.findUnique({
+        where: { idempotencyKey: input.idempotencyKey },
+        select: { id: true },
+      });
+      return {
+        eventId: raced?.id ?? "",
+        deduplicated: true,
+        executions: [],
+      };
+    }
+  } else {
+    const claimed = await db.workflowEvent.updateMany({
+      where: {
+        id: existingEvent.id,
+        OR: [
+          { status: { in: ["PENDING", "FAILED"] } },
+          { status: "PROCESSING", updatedAt: { lt: staleLeaseCutoff } },
+        ],
+      },
+      data: {
+        status: "PROCESSING",
+        attempts: { increment: 1 },
+        lastError: null,
+      },
+    });
+    if (claimed.count === 0) {
+      return {
+        eventId: existingEvent.id,
+        deduplicated: true,
+        executions: [],
+      };
+    }
+    eventId = existingEvent.id;
+  }
+
+  const eventRow = { id: eventId };
 
   const matchingRules = await db.workflowRule.findMany({
     where: { triggerEvent: input.eventKey },
@@ -960,26 +997,30 @@ export async function emitAndDispatchWorkflowEvent(
         },
       });
 
-      // Notify admins/owners about failed workflow for recovery visibility
-      const admins = await db.user.findMany({
-        where: {
-          isActive: true,
-          archivedAt: null,
-          role: { slug: { in: ["owner", "admin"] } },
-        },
-        select: { id: true },
-      });
-      await dispatchFilteredNotifications(db, {
-        recipientUserIds: admins.map((a) => a.id),
-        category: "automations",
-        title: `Workflow Failed: ${rule.name}`,
-        message: `${input.entityType} (${input.entityId}): ${msg}`,
-        type: "WARNING",
-        priority: "HIGH",
-        entityType: "WorkflowExecution",
-        entityId: eventRow.id,
-        actionUrl: "/admin/automations",
-      });
+      // Notify admins/owners about failed workflow without blocking event status update.
+      try {
+        const admins = await db.user.findMany({
+          where: {
+            isActive: true,
+            archivedAt: null,
+            role: { slug: { in: ["owner", "admin"] } },
+          },
+          select: { id: true },
+        });
+        await dispatchFilteredNotifications(db, {
+          recipientUserIds: admins.map((a) => a.id),
+          category: "automations",
+          title: `Workflow Failed: ${rule.name}`,
+          message: `${input.entityType} (${input.entityId}): ${msg}`,
+          type: "WARNING",
+          priority: "HIGH",
+          entityType: "WorkflowExecution",
+          entityId: eventRow.id,
+          actionUrl: "/admin/automations",
+        });
+      } catch (notifyErr) {
+        console.error("Failed to dispatch workflow failure alert:", notifyErr);
+      }
     }
   }
 
@@ -1018,6 +1059,14 @@ export async function retryWorkflowExecution(
   if (!execution) {
     throw new Error("Workflow execution record not found.");
   }
+  if (execution.status === "SUCCEEDED") {
+    throw new Error("Cannot retry a workflow execution that already succeeded.");
+  }
+  if (!execution.workflowRule.isEnabled) {
+    throw new Error(
+      `Cannot retry '${execution.workflowRule.name}' while the workflow rule is disabled.`
+    );
+  }
 
   const payload =
     execution.workflowEvent?.payload &&
@@ -1050,10 +1099,27 @@ export async function retryWorkflowExecution(
     });
 
     if (execution.workflowEventId && result.status !== "FAILED") {
-      await db.workflowEvent.update({
-        where: { id: execution.workflowEventId },
-        data: { status: "PROCESSED", lastError: null, processedAt: new Date() },
+      // Only mark the parent event PROCESSED when no other rule on this event remains FAILED.
+      const siblingExecutions = await db.workflowExecution.findMany({
+        where: { workflowEventId: execution.workflowEventId },
+        orderBy: { executedAt: "desc" },
+        select: { workflowRuleId: true, status: true },
       });
+      const latestByRule = new Map<string, string>();
+      for (const ex of siblingExecutions) {
+        if (!latestByRule.has(ex.workflowRuleId)) {
+          latestByRule.set(ex.workflowRuleId, ex.status);
+        }
+      }
+      const stillHasFailure = Array.from(latestByRule.values()).some(
+        (s) => s === "FAILED"
+      );
+      if (!stillHasFailure) {
+        await db.workflowEvent.update({
+          where: { id: execution.workflowEventId },
+          data: { status: "PROCESSED", lastError: null, processedAt: new Date() },
+        });
+      }
     }
 
     await recordAuditLog({
@@ -1086,6 +1152,12 @@ export async function retryWorkflowExecution(
         retriedFromId: execution.id,
       },
     });
+    if (execution.workflowEventId) {
+      await db.workflowEvent.update({
+        where: { id: execution.workflowEventId },
+        data: { status: "FAILED", lastError: msg },
+      });
+    }
     throw error;
   }
 }

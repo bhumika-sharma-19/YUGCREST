@@ -61,8 +61,22 @@ export async function GET(request: Request) {
     );
   }
 
-  const data = await listDocuments(parsed.data);
-  return NextResponse.json({ ok: true, ...data });
+  try {
+    const data = await listDocuments(parsed.data, authResult.context);
+    return NextResponse.json({ ok: true, ...data });
+  } catch (error) {
+    if (error instanceof DocumentServiceError) {
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.status }
+      );
+    }
+    console.error("Failed to list documents:", error);
+    return NextResponse.json(
+      { ok: false, error: "Unable to load documents." },
+      { status: 500 }
+    );
+  }
 }
 
 export async function POST(request: Request) {

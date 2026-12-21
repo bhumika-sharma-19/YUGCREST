@@ -2,6 +2,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { recordAuditLog } from "@/lib/audit";
 import type { InternalSessionContext } from "@/lib/auth/session";
 import { db } from "@/lib/db";
+import { isUniqueConstraintError } from "@/lib/prisma-errors";
 import { round2 } from "@/lib/format";
 import {
   MONTH_NAMES,
@@ -100,7 +101,14 @@ export function computeNetSalary(
   allowances: number,
   deductions: number
 ): number {
-  return Math.max(0, round2(baseSalary + allowances - deductions));
+  const net = round2(baseSalary + allowances - deductions);
+  if (net < 0) {
+    throw new PayrollServiceError(
+      "Deductions cannot exceed base salary plus allowances.",
+      400
+    );
+  }
+  return net;
 }
 
 function serializeSalaryRecord(row: SalaryRow): SalaryRecordItem {
@@ -238,7 +246,7 @@ export async function createSalaryRecord(
     const monthLabel = MONTH_NAMES[input.month - 1] ?? `Month ${input.month}`;
     throw new PayrollServiceError(
       `A salary record already exists for ${employee.fullName} in ${monthLabel} ${input.year}.`,
-      400
+      409
     );
   }
 
@@ -246,52 +254,69 @@ export async function createSalaryRecord(
   const allowances = round2(input.allowances);
   const deductions = round2(input.deductions);
   const netSalary = computeNetSalary(base, allowances, deductions);
-  const paidAt =
-    input.paymentStatus === "PAID"
-      ? input.paidAt && !Number.isNaN(Date.parse(input.paidAt))
-        ? new Date(input.paidAt)
-        : new Date()
-      : null;
+  let paidAt: Date | null = null;
+  if (input.paymentStatus === "PAID") {
+    if (input.paidAt) {
+      if (Number.isNaN(Date.parse(input.paidAt))) {
+        throw new PayrollServiceError("Please enter a valid payment date.", 400);
+      }
+      paidAt = new Date(input.paidAt);
+    } else {
+      paidAt = new Date();
+    }
+  }
 
-  const created = await db.$transaction(async (tx) => {
-    const row = await tx.salaryRecord.create({
-      data: {
-        employeeId: employee.id,
-        month: input.month,
-        year: input.year,
-        baseSalary: base,
-        allowances,
-        deductions,
-        netSalary,
-        paymentStatus: input.paymentStatus,
-        paidAt,
-        notes: input.notes ?? null,
-        createdByUserId: actor.user.id,
-      },
-      select: SALARY_SELECT,
-    });
-
-    await recordAuditLog(
-      {
-        actorUserId: actor.user.id,
-        action: "salary.created",
-        entityType: "SalaryRecord",
-        entityId: row.id,
-        summary: `Created payroll record for ${employee.fullName} (${input.month}/${input.year}, net ₹${netSalary})`,
-        metadata: {
+  let created;
+  try {
+    created = await db.$transaction(async (tx) => {
+      const row = await tx.salaryRecord.create({
+        data: {
           employeeId: employee.id,
           month: input.month,
           year: input.year,
+          baseSalary: base,
+          allowances,
+          deductions,
           netSalary,
           paymentStatus: input.paymentStatus,
+          paidAt,
+          notes: input.notes ?? null,
+          createdByUserId: actor.user.id,
         },
-        ipAddress: meta?.ipAddress,
-      },
-      tx
-    );
+        select: SALARY_SELECT,
+      });
 
-    return row;
-  });
+      await recordAuditLog(
+        {
+          actorUserId: actor.user.id,
+          action: "salary.created",
+          entityType: "SalaryRecord",
+          entityId: row.id,
+          summary: `Created payroll record for ${employee.fullName} (${input.month}/${input.year}, net ₹${netSalary})`,
+          metadata: {
+            employeeId: employee.id,
+            month: input.month,
+            year: input.year,
+            netSalary,
+            paymentStatus: input.paymentStatus,
+          },
+          ipAddress: meta?.ipAddress,
+        },
+        tx
+      );
+
+      return row;
+    });
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      const monthLabel = MONTH_NAMES[input.month - 1] ?? `Month ${input.month}`;
+      throw new PayrollServiceError(
+        `A salary record already exists for ${employee.fullName} in ${monthLabel} ${input.year}.`,
+        409
+      );
+    }
+    throw error;
+  }
 
   return serializeSalaryRecord(created);
 }
@@ -314,10 +339,22 @@ export async function updateSalaryRecord(
   }
 
   if (input.action === "mark_paid") {
-    const paidAt =
-      input.paidAt && !Number.isNaN(Date.parse(input.paidAt))
-        ? new Date(input.paidAt)
-        : new Date();
+    if (existing.paymentStatus === "PAID") {
+      throw new PayrollServiceError(
+        "This salary record is already marked as paid.",
+        409
+      );
+    }
+
+    let paidAt: Date;
+    if (input.paidAt) {
+      if (Number.isNaN(Date.parse(input.paidAt))) {
+        throw new PayrollServiceError("Please enter a valid payment date.", 400);
+      }
+      paidAt = new Date(input.paidAt);
+    } else {
+      paidAt = new Date();
+    }
 
     const updated = await db.$transaction(async (tx) => {
       const row = await tx.salaryRecord.update({
@@ -375,6 +412,18 @@ export async function updateSalaryRecord(
     });
 
     return serializeSalaryRecord(updated);
+  }
+
+  if (
+    existing.paymentStatus === "PAID" &&
+    (input.baseSalary !== undefined ||
+      input.allowances !== undefined ||
+      input.deductions !== undefined)
+  ) {
+    throw new PayrollServiceError(
+      "Cannot modify salary amounts on an already paid record.",
+      400
+    );
   }
 
   const nextBase =

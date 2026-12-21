@@ -7,6 +7,10 @@ import {
   updateSeoAuditItem,
   updateSeoItemSchema,
 } from "@/lib/marketing/seo";
+import {
+  isForeignKeyConstraintError,
+  isRecordNotFoundError,
+} from "@/lib/prisma-errors";
 import { parseInput } from "@/lib/validation";
 
 export async function GET(request: Request) {
@@ -45,8 +49,22 @@ export async function POST(request: Request) {
 
   const ipAddress =
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || undefined;
-  const item = await createSeoAuditItem(parsed.data, authResult.context, ipAddress);
-  return NextResponse.json({ ok: true, item }, { status: 201 });
+  try {
+    const item = await createSeoAuditItem(parsed.data, authResult.context, ipAddress);
+    return NextResponse.json({ ok: true, item }, { status: 201 });
+  } catch (error) {
+    if (isForeignKeyConstraintError(error)) {
+      return NextResponse.json(
+        { ok: false, error: "Selected client or campaign does not exist." },
+        { status: 400 }
+      );
+    }
+    console.error("Failed to create SEO audit item:", error);
+    return NextResponse.json(
+      { ok: false, error: "Unable to create SEO audit item." },
+      { status: 500 }
+    );
+  }
 }
 
 export async function PATCH(request: Request) {
@@ -74,6 +92,20 @@ export async function PATCH(request: Request) {
 
   const ipAddress =
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || undefined;
-  const item = await updateSeoAuditItem(parsed.data, authResult.context, ipAddress);
-  return NextResponse.json({ ok: true, item });
+  try {
+    const item = await updateSeoAuditItem(parsed.data, authResult.context, ipAddress);
+    return NextResponse.json({ ok: true, item });
+  } catch (error) {
+    if (isRecordNotFoundError(error)) {
+      return NextResponse.json(
+        { ok: false, error: "SEO audit item not found." },
+        { status: 404 }
+      );
+    }
+    console.error("Failed to update SEO audit item:", error);
+    return NextResponse.json(
+      { ok: false, error: "Unable to update SEO audit item." },
+      { status: 500 }
+    );
+  }
 }

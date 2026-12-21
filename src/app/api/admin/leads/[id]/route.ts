@@ -77,6 +77,20 @@ export async function PATCH(
     );
   }
 
+  if (
+    parsed.data.action === "update" &&
+    parsed.data.status === "WON" &&
+    !hasPermission(authResult.context, "clients.create")
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Forbidden: missing permission 'clients.create' to mark a lead WON.",
+      },
+      { status: 403 }
+    );
+  }
+
   const { id } = await context.params;
   const forwardedFor = request.headers.get("x-forwarded-for");
   const ipAddress = forwardedFor?.split(",")[0]?.trim() || undefined;

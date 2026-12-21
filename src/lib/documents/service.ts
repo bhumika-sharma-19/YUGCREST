@@ -10,6 +10,64 @@ import {
   type DocumentsQueryInput,
 } from "@/lib/documents/schema";
 
+const CATEGORY_READ_PERMS: Record<DocumentCategoryValue, readonly string[]> = {
+  PROPOSAL: ["proposals.read"],
+  CONTRACT: ["contracts.read"],
+  INVOICE: ["finance.read"],
+  PROJECT: ["projects.read"],
+  TASK: ["tasks.read"],
+  CREATIVE: ["marketing.read"],
+  REPORT: ["reports.read"],
+  CLIENT: ["clients.read"],
+  INTERNAL: ["settings.read"],
+};
+
+const CATEGORY_WRITE_PERMS: Record<DocumentCategoryValue, readonly string[]> = {
+  PROPOSAL: ["proposals.create", "proposals.update", "proposals.archive"],
+  CONTRACT: ["contracts.create", "contracts.update", "contracts.archive"],
+  INVOICE: ["finance.create", "finance.update", "finance.manage"],
+  PROJECT: ["projects.create", "projects.update", "projects.manage"],
+  TASK: ["tasks.create", "tasks.update", "tasks.manage"],
+  CREATIVE: ["marketing.create", "marketing.update", "marketing.archive"],
+  REPORT: ["reports.export", "settings.manage"],
+  CLIENT: ["clients.create", "clients.update", "clients.manage"],
+  INTERNAL: ["settings.manage"],
+};
+
+const CATEGORY_DELETE_PERMS: Record<DocumentCategoryValue, readonly string[]> = {
+  PROPOSAL: ["proposals.archive", "settings.manage"],
+  CONTRACT: ["contracts.archive", "settings.manage"],
+  INVOICE: ["finance.archive", "finance.manage", "settings.manage"],
+  PROJECT: ["projects.manage", "projects.archive", "settings.manage"],
+  TASK: ["tasks.manage", "tasks.archive", "settings.manage"],
+  CREATIVE: ["marketing.archive", "settings.manage"],
+  REPORT: ["reports.export", "settings.manage"],
+  CLIENT: ["clients.manage", "clients.archive", "settings.manage"],
+  INTERNAL: ["settings.manage"],
+};
+
+export function getAllowedDocumentCategories(
+  actor: InternalSessionContext
+): DocumentCategoryValue[] {
+  return DOCUMENT_CATEGORY_VALUES.filter((cat) =>
+    hasAnyPermission(actor, CATEGORY_READ_PERMS[cat])
+  );
+}
+
+export function canWriteDocumentCategory(
+  actor: InternalSessionContext,
+  category: DocumentCategoryValue
+): boolean {
+  return hasAnyPermission(actor, CATEGORY_WRITE_PERMS[category]);
+}
+
+export function canDeleteDocumentCategory(
+  actor: InternalSessionContext,
+  category: DocumentCategoryValue
+): boolean {
+  return hasAnyPermission(actor, CATEGORY_DELETE_PERMS[category]);
+}
+
 export class DocumentServiceError extends Error {
   status: number;
 
@@ -153,10 +211,34 @@ export async function listDocumentCatalogs(): Promise<DocumentCatalogData> {
 }
 
 export async function listDocuments(
-  query: Partial<DocumentsQueryInput> = {}
+  query: Partial<DocumentsQueryInput> = {},
+  actor?: InternalSessionContext
 ): Promise<ListDocumentsResult> {
-  const where: Prisma.DocumentWhereInput = {};
-  if (query.category) where.category = query.category;
+  const allowedCategories = actor
+    ? getAllowedDocumentCategories(actor)
+    : [...DOCUMENT_CATEGORY_VALUES];
+
+  const categoryCounts = Object.fromEntries(
+    DOCUMENT_CATEGORY_VALUES.map((cat) => [cat, 0])
+  ) as Record<DocumentCategoryValue, number>;
+
+  if (allowedCategories.length === 0) {
+    return { items: [], total: 0, categoryCounts };
+  }
+
+  if (query.category && !allowedCategories.includes(query.category)) {
+    throw new DocumentServiceError(
+      `Forbidden: missing permission to read ${query.category} documents.`,
+      403
+    );
+  }
+
+  const baseScope: Prisma.DocumentWhereInput = {
+    category: { in: allowedCategories },
+  };
+  const where: Prisma.DocumentWhereInput = {
+    category: query.category ? query.category : { in: allowedCategories },
+  };
   if (query.clientId) where.clientId = query.clientId;
   if (query.projectId) where.projectId = query.projectId;
   if (query.contractId) where.contractId = query.contractId;
@@ -180,14 +262,11 @@ export async function listDocuments(
       select: DOCUMENT_SELECT,
     }),
     db.document.groupBy({
+      where: baseScope,
       by: ["category"],
       _count: { _all: true },
     }),
   ]);
-
-  const categoryCounts = Object.fromEntries(
-    DOCUMENT_CATEGORY_VALUES.map((cat) => [cat, 0])
-  ) as Record<DocumentCategoryValue, number>;
 
   for (const row of groupedCounts) {
     categoryCounts[row.category] = row._count._all;
@@ -205,6 +284,13 @@ export async function createDocument(
   actor: InternalSessionContext,
   meta?: { ipAddress?: string }
 ): Promise<DocumentRecord> {
+  if (!canWriteDocumentCategory(actor, input.category)) {
+    throw new DocumentServiceError(
+      `Forbidden: missing permission to create ${input.category} documents.`,
+      403
+    );
+  }
+
   let resolvedClientId = input.clientId ?? null;
   let resolvedProjectId = input.projectId ?? null;
   const resolvedContractId = input.contractId ?? null;
@@ -228,6 +314,12 @@ export async function createDocument(
     if (!project || project.archivedAt) {
       throw new DocumentServiceError("Selected project is unavailable.", 400);
     }
+    if (resolvedClientId && project.clientId !== resolvedClientId) {
+      throw new DocumentServiceError(
+        "Selected project does not belong to the specified client.",
+        400
+      );
+    }
     if (!resolvedClientId) resolvedClientId = project.clientId;
   }
 
@@ -239,6 +331,12 @@ export async function createDocument(
     if (!contract || contract.archivedAt) {
       throw new DocumentServiceError("Selected contract is unavailable.", 400);
     }
+    if (resolvedClientId && contract.clientId !== resolvedClientId) {
+      throw new DocumentServiceError(
+        "Selected contract does not belong to the specified client.",
+        400
+      );
+    }
     if (!resolvedClientId) resolvedClientId = contract.clientId;
   }
 
@@ -249,6 +347,16 @@ export async function createDocument(
     });
     if (!task || task.archivedAt) {
       throw new DocumentServiceError("Selected task is unavailable.", 400);
+    }
+    if (
+      resolvedProjectId &&
+      task.projectId &&
+      task.projectId !== resolvedProjectId
+    ) {
+      throw new DocumentServiceError(
+        "Selected task does not belong to the specified project.",
+        400
+      );
     }
     if (!resolvedProjectId && task.projectId) {
       resolvedProjectId = task.projectId;
@@ -303,30 +411,33 @@ export async function deleteDocument(
 ): Promise<void> {
   const existing = await db.document.findUnique({
     where: { id },
-    select: { id: true, title: true, uploadedByUserId: true },
+    select: { id: true, title: true, category: true, uploadedByUserId: true },
   });
 
   if (!existing) {
     throw new DocumentServiceError("Document not found.", 404);
   }
 
-  const canDeleteAny =
-    actor.user.role.slug === "owner" ||
-    hasAnyPermission(actor, [
-      "settings.manage",
-      "clients.manage",
-      "projects.manage",
-    ]);
+  const canDeleteByCategory = canDeleteDocumentCategory(
+    actor,
+    existing.category
+  );
+  const canDeleteOwn =
+    existing.uploadedByUserId === actor.user.id &&
+    canWriteDocumentCategory(actor, existing.category);
 
-  if (existing.uploadedByUserId !== actor.user.id && !canDeleteAny) {
+  if (!canDeleteByCategory && !canDeleteOwn) {
     throw new DocumentServiceError(
-      "You can only delete documents you uploaded.",
+      `Forbidden: missing permission to delete ${existing.category} documents.`,
       403
     );
   }
 
   await db.$transaction(async (tx) => {
-    await tx.document.delete({ where: { id } });
+    const deleted = await tx.document.deleteMany({ where: { id } });
+    if (deleted.count === 0) {
+      throw new DocumentServiceError("Document not found.", 404);
+    }
     await recordAuditLog(
       {
         actorUserId: actor.user.id,

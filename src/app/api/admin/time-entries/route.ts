@@ -46,7 +46,7 @@ export async function GET(request: Request) {
     );
   }
 
-  const data = await listTimeEntries(parsed.data);
+  const data = await listTimeEntries(parsed.data, authResult.context);
   return NextResponse.json({ ok: true, ...data });
 }
 

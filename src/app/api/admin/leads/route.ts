@@ -1,5 +1,5 @@
 import { connection, NextResponse } from "next/server";
-import { requireApiPermission } from "@/lib/auth/rbac";
+import { hasPermission, requireApiPermission } from "@/lib/auth/rbac";
 import { createLeadSchema, leadsQuerySchema } from "@/lib/leads/schema";
 import { createLead, LeadServiceError, listLeads } from "@/lib/leads/service";
 import { parseInput } from "@/lib/validation";
@@ -57,6 +57,19 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { ok: false, error: parsed.error, fieldErrors: parsed.fieldErrors },
       { status: 400 }
+    );
+  }
+
+  if (
+    parsed.data.status === "WON" &&
+    !hasPermission(authResult.context, "clients.create")
+  ) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Forbidden: missing permission 'clients.create' to mark a lead WON.",
+      },
+      { status: 403 }
     );
   }
 

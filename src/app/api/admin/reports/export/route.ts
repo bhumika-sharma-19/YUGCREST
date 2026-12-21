@@ -21,19 +21,37 @@ export async function GET(request: Request) {
   const rawRange = searchParams.get("range") ?? "30d";
   const rawSection = searchParams.get("section") ?? "overview";
 
-  const range = (
-    REPORT_RANGE_VALUES.includes(rawRange as ReportRangeValue)
-      ? rawRange
-      : "30d"
-  ) as ReportRangeValue;
+  if (!REPORT_RANGE_VALUES.includes(rawRange as ReportRangeValue)) {
+    return NextResponse.json(
+      { ok: false, error: `Invalid report range '${rawRange}'.` },
+      { status: 400 }
+    );
+  }
 
-  const section = (
-    REPORT_SECTION_VALUES.includes(rawSection as ReportSectionValue)
-      ? rawSection
-      : "overview"
-  ) as ReportSectionValue;
+  if (!REPORT_SECTION_VALUES.includes(rawSection as ReportSectionValue)) {
+    return NextResponse.json(
+      { ok: false, error: `Invalid report section '${rawSection}'.` },
+      { status: 400 }
+    );
+  }
+
+  const range = rawRange as ReportRangeValue;
+  const section = rawSection as ReportSectionValue;
 
   const report = await generateAgencyReport(authResult.context, range);
+
+  if (
+    (section === "crm" && !report.visibility.crm) ||
+    (section === "delivery" && !report.visibility.delivery) ||
+    (section === "finance" && !report.visibility.finance) ||
+    (section === "marketing" && !report.visibility.marketing)
+  ) {
+    return NextResponse.json(
+      { ok: false, error: `Forbidden: missing permission to export '${section}' report.` },
+      { status: 403 }
+    );
+  }
+
   const csv = buildReportCsv(report, section);
 
   const forwardedFor = request.headers.get("x-forwarded-for");

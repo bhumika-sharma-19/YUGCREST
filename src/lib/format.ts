@@ -9,7 +9,9 @@ export function formatINR(amount: number): string {
 }
 
 export function round2(value: number): number {
-  return Math.round(value * 100) / 100;
+  if (!Number.isFinite(value)) return 0;
+  const sign = value < 0 ? -1 : 1;
+  return (sign * Math.round((Math.abs(value) + Number.EPSILON) * 100)) / 100;
 }
 
 export function formatShortDate(iso: string | null): string {

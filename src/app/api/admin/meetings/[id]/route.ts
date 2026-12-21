@@ -59,6 +59,10 @@ export async function PATCH(
         { status: error.status }
       );
     }
-    throw error;
+    console.error("Failed to update meeting:", error);
+    return NextResponse.json(
+      { ok: false, error: "Unable to update meeting." },
+      { status: 500 }
+    );
   }
 }
